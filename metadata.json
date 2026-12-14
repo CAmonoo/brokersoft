@@ -1,0 +1,6 @@
+{
+  "name": "SmartBroker - Insurance Brokerage System",
+  "description": "Enterprise insurance brokerage software for client onboarding, policy management, brokerage reconciliation, claims tracking, and automated client notifications.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

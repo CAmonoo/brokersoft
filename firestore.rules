@@ -1,0 +1,15 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{collectionName}/{document=**} {
+      allow read: if request.auth != null && collectionName in [
+        'clients', 'policies', 'claims', 'roles', 'users', 'insurance_companies',
+        'risk_categories', 'risk_types', 'currencies', 'branches', 'tax_settings',
+        'documents', 'reminders', 'notifications'
+      ];
+      // Application records are written to PostgreSQL; Firestore is a read-only
+      // legacy source for the authenticated import flow.
+      allow write: if false;
+    }
+  }
+}
