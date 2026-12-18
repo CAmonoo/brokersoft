@@ -1,4 +1,5 @@
 import { auth } from './supabase';
+import { apiUrl } from './apiUrl';
 
 export type DatabaseRecords = Record<string, unknown[]>;
 
@@ -66,7 +67,7 @@ async function requestDatabase<T>(
 
   const token = await user.getIdToken();
 
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     ...init,
     headers: {
       ...init?.headers,

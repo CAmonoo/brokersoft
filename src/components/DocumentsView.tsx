@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiUrl } from '../apiUrl';
 import {
   FolderLock,
   Upload,
@@ -66,7 +67,7 @@ export const DocumentsView: React.FC<DocumentsViewProps> = ({
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Sign in before parsing a document.');
-      const res = await fetch('/api/gemini/parse-document', {
+      const res = await fetch(apiUrl('/api/gemini/parse-document'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({

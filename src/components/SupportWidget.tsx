@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Headset, MessageCircle, Send, Star, X } from 'lucide-react';
 import { auth } from '../supabase';
+import { apiUrl } from '../apiUrl';
 
 interface SupportWidgetProps { accentColor: string }
 type SupportTab = 'chat' | 'feedback';
@@ -79,7 +80,7 @@ export const SupportWidget: React.FC<SupportWidgetProps> = ({ accentColor }) => 
       const user = auth.currentUser;
       if (!user) throw new Error('Sign in to send feedback.');
       const token = await user.getIdToken();
-      const response = await fetch('/api/support/feedback', {
+      const response = await fetch(apiUrl('/api/support/feedback'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ rating, comment: comment.trim() }),

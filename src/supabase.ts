@@ -1,4 +1,5 @@
 import { createClient, type User as SupabaseUser } from '@supabase/supabase-js';
+import { apiUrl } from './apiUrl';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const supabaseKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -70,7 +71,7 @@ export const inviteUser = async (email: string) => {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error('Sign in before inviting a team member.');
-  const response = await fetch('/api/auth/invite', {
+  const response = await fetch(apiUrl('/api/auth/invite'), {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ email }),

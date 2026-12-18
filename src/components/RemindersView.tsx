@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { apiUrl } from '../apiUrl';
 import {
   Clock,
   Send,
@@ -59,7 +60,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
     try {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Sign in before drafting a reminder.');
-      const res = await fetch('/api/gemini/draft-reminder', {
+      const res = await fetch(apiUrl('/api/gemini/draft-reminder'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({

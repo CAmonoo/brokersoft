@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Table, TableHead, TableBody, TableRow, TableHeader, TableCell } from './Table';
 import { saveToDb, deleteFromDb } from '../database';
 import { auth, inviteUser } from '../supabase';
+import { apiUrl } from '../apiUrl';
 import { SettingsControlsBar, SETTINGS_ACTION_BUTTON_CLASS } from './SettingsControlsBar';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
@@ -210,7 +211,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTaxHistoryLoading(true);
     try {
       const headers = await getTaxAuthHeaders();
-      const response = await fetch(`/api/tax-rates/${type}/history`, { headers });
+      const response = await fetch(apiUrl(`/api/tax-rates/${type}/history`), { headers });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || payload.message || 'Could not load tax rate history.');
       const historyEntries = Array.isArray(payload) ? payload : Array.isArray(payload.history) ? payload.history : [];
@@ -238,7 +239,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTaxSaving(type);
     try {
       const headers = await getTaxAuthHeaders();
-      const response = await fetch(`/api/tax-rates/${type}`, {
+      const response = await fetch(apiUrl(`/api/tax-rates/${type}`), {
         method: 'POST',
         headers,
         body: JSON.stringify({ percentage, effectiveDate: type === 'wht' ? taxForm.withholdingTaxEffectiveDate : taxForm.vatEffectiveDate }),

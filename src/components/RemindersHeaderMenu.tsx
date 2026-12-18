@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Bell, CheckCircle2, RefreshCw } from 'lucide-react';
 import { auth } from '../supabase';
 import { getDatabaseRecords, saveToDb } from '../database';
+import { apiUrl } from '../apiUrl';
 
 type ReminderItem = {
   id: string;
@@ -62,7 +63,7 @@ export const RemindersHeaderMenu: React.FC<RemindersHeaderMenuProps> = ({ onOpen
       if (!user) throw new Error('Sign in to view reminders.');
       const token = await user.getIdToken();
       try {
-        const response = await fetch('/api/support/reminders', { headers: { Authorization: `Bearer ${token}` }, signal });
+        const response = await fetch(apiUrl('/api/support/reminders'), { headers: { Authorization: `Bearer ${token}` }, signal });
         const payload = await readJson<{ reminders?: ReminderItem[]; error?: string }>(response);
         if (!response.ok) throw new Error(payload.error || 'Unable to load reminders.');
         setItems(Array.isArray(payload.reminders) ? payload.reminders : []);
@@ -115,7 +116,7 @@ export const RemindersHeaderMenu: React.FC<RemindersHeaderMenuProps> = ({ onOpen
       const user = auth.currentUser;
       if (!user) throw new Error('Sign in to review reminders.');
       const token = await user.getIdToken();
-      const response = await fetch(`/api/support/reminders/${encodeURIComponent(item.id)}/read`, { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
+      const response = await fetch(apiUrl(`/api/support/reminders/${encodeURIComponent(item.id)}/read`), { method: 'PATCH', headers: { Authorization: `Bearer ${token}` } });
       try {
         const payload = await readJson<{ error?: string }>(response);
         if (!response.ok) throw new Error(payload.error || 'Unable to update reminder.');

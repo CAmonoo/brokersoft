@@ -32,6 +32,26 @@ async function startServer() {
 
   app.use(express.json({ limit: '10mb' }));
 
+  const allowedOrigins = new Set(
+    (process.env.CORS_ORIGINS || process.env.APP_URL || '')
+      .split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean),
+  );
+  app.use((req, res, next) => {
+    const origin = req.get('origin');
+    if (origin && allowedOrigins.has(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.vary('Origin');
+      if (req.method === 'OPTIONS') return res.sendStatus(204);
+    } else if (origin && req.method === 'OPTIONS') {
+      return res.sendStatus(403);
+    }
+    return next();
+  });
+
   app.get('/api/prisma/health', async (_req, res) => {
     try {
       await prisma.$queryRaw`SELECT 1`;
@@ -365,12 +385,14 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
+  } else if (process.env.API_ONLY !== 'true') {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
+  } else {
+    app.get('*', (_req, res) => res.status(404).json({ error: 'Not found.' }));
   }
 
   app.listen(PORT, '0.0.0.0', () => {

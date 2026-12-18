@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { auth, signInWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from '../supabase';
+import { apiUrl } from '../apiUrl';
 
 export const LoginView: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -26,7 +27,7 @@ export const LoginView: React.FC = () => {
         await setPersistence(auth, browserSessionPersistence);
         const { error: supabaseSignInError } = await signInWithEmailAndPassword(auth, email, password);
         if (supabaseSignInError) {
-          const migrationResponse = await fetch('/api/auth/migrate-firebase-login', {
+          const migrationResponse = await fetch(apiUrl('/api/auth/migrate-firebase-login'), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email, password }),
