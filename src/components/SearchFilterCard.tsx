@@ -9,6 +9,7 @@ interface SearchFilterCardProps {
   children?: React.ReactNode;
   className?: string;
   searchClassName?: string;
+  controlsClassName?: string;
   variant?: 'apple' | 'slate' | 'bare';
 }
 
@@ -20,6 +21,7 @@ export const SearchFilterCard: React.FC<SearchFilterCardProps> = ({
   children,
   className = '',
   searchClassName = '',
+  controlsClassName = '',
   variant = 'apple',
 }) => (
   <div
@@ -29,7 +31,7 @@ export const SearchFilterCard: React.FC<SearchFilterCardProps> = ({
         : variant === 'bare' ? className : `apple-card p-5 space-y-4 ${className}`
     }
   >
-    <div className={`flex ${variant === 'bare' ? 'flex-row flex-wrap items-center' : 'flex-col gap-3'} ${variant === 'apple' ? 'lg:flex-row lg:flex-wrap items-center' : variant === 'slate' ? 'lg:flex-row lg:flex-wrap lg:items-center' : ''}`}>
+    <div className={`flex ${variant === 'bare' ? 'flex-row flex-wrap items-center' : 'flex-col gap-3'} ${variant === 'apple' ? 'lg:flex-row lg:flex-wrap items-center' : variant === 'slate' ? 'lg:flex-row lg:flex-wrap lg:items-center' : ''} ${controlsClassName}`}>
       <div className={`relative w-full ${variant === 'slate' ? 'min-w-0 flex-1 lg:w-1/2 lg:flex-none' : 'flex-1'} ${searchClassName}`}>
         <Search
           className={

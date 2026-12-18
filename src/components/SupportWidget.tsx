@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Headset, MessageCircle, Send, Star, X } from 'lucide-react';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 
 interface SupportWidgetProps { accentColor: string }
 type SupportTab = 'chat' | 'feedback';

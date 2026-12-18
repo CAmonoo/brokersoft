@@ -26,6 +26,7 @@ import {
   RefreshCw,
   ChevronDown,
   User,
+  MoreVertical,
 } from 'lucide-react';
 import { Combobox } from './Combobox';
 import { SearchFilterCard } from './SearchFilterCard';
@@ -202,6 +203,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   const [paymentReference, setPaymentReference] = useState<string>('');
   const [paymentDate, setPaymentDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [paymentNotes, setPaymentNotes] = useState<string>('');
+  const [openReceivableActionsId, setOpenReceivableActionsId] = useState<string | null>(null);
 
   // Selected invoice receipt modal
   const [selectedReceipt, setSelectedReceipt] = useState<Policy | null>(null);
@@ -468,7 +470,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     setSelectedPolicyForPayment(policy);
     const balance = getOutstandingPremium(policy);
 
-    setPaymentAmount(balance.toString());
+    setPaymentAmount('');
     setPaymentReference(`TXN-${Math.floor(100000 + Math.random() * 900000)}`);
     setIsPaymentModalOpen(true);
   };
@@ -517,7 +519,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       policyNumber: selectedPolicyForPayment.policyNumber,
       clientName: selectedPolicyForPayment.clientName,
       amount: amountNum,
-      currency: selectedPolicyForPayment.currency || 'USD',
+      currency: selectedPolicyForPayment.currency || 'GHS',
       method: paymentMethod,
       reference: paymentReference,
       date: paymentDate,
@@ -587,7 +589,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       policyNumber: selectedPolicyForBrokerage.policyNumber,
       clientName: `${selectedPolicyForBrokerage.insuranceCompany} (Brokerage)`,
       amount: amountNum,
-      currency: selectedPolicyForBrokerage.currency || 'USD',
+      currency: selectedPolicyForBrokerage.currency || 'GHS',
       method: brokeragePaymentMethod,
       reference: brokeragePaymentReference,
       date: brokeragePaymentDate,
@@ -1416,14 +1418,13 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             ariaLabel="Search client accounts receivables"
             variant="slate"
             className="mb-4"
-            searchClassName="lg:min-w-[320px]"
+            searchClassName="lg:min-w-[320px] max-w-[40%]"
           >
             <div className="flex w-full flex-wrap items-center gap-2 lg:w-auto">
               <div className="w-40">
                 <Combobox
-                  label="Status"
                   options={[
-                    { value: 'all', label: 'All' },
+                    { value: 'all', label: 'All Statuses' },
                     { value: 'Paid', label: 'Paid' },
                     { value: 'Part Payment', label: 'Part Payment' },
                     { value: 'Outstanding', label: 'Outstanding' }
@@ -1436,7 +1437,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
               <div className="w-48">
                 <Combobox
-                  label="Insurer"
                   options={[
                     { value: 'all', label: 'All Insurers' },
                     ...uniqueInsurers.map((ins) => ({ value: ins, label: ins }))
@@ -1449,7 +1449,6 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
               <div className="w-40">
                 <Combobox
-                  label="Currency"
                   options={[
                     { value: 'all', label: 'All Currencies' },
                     ...currencies.map((curr) => ({
@@ -1595,25 +1594,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
                           {/* Actions */}
                           <TableCell className="p-4 pr-6 text-right">
-                            <div className="flex items-center justify-end gap-2">
-                              {!isPaid && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenPaymentModal(pol)}
-                                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg font-normal text-xs transition-all flex items-center gap-1 cursor-pointer border-0"
-                                  title="Mark as Paid"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" /> Mark Paid
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedReceipt(pol)}
-                                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-normal text-xs transition-all flex items-center gap-1 cursor-pointer border-0"
-                                title="View Receipt Details"
-                              >
-                                <Receipt className="w-3 h-3" /> Receipt
+                            <div className="relative flex items-center justify-end">
+                              <button type="button" aria-label={`Actions for policy ${pol.policyNumber}`} aria-haspopup="menu" aria-expanded={openReceivableActionsId === pol.id} onClick={() => setOpenReceivableActionsId((id) => id === pol.id ? null : pol.id)} className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/30">
+                                <MoreVertical className="h-5 w-5" />
                               </button>
+                              {openReceivableActionsId === pol.id && (
+                                <div role="menu" className="absolute right-0 top-full z-30 mt-1 min-w-44 rounded-xl border border-slate-200 bg-white p-1.5 text-left shadow-xl">
+                                  {!isPaid && <button type="button" role="menuitem" onClick={() => { setOpenReceivableActionsId(null); handleOpenPaymentModal(pol); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-teal-50 hover:text-teal-800"><CreditCard className="h-4 w-4" />Make Payment</button>}
+                                  <button type="button" role="menuitem" onClick={() => { setOpenReceivableActionsId(null); setSelectedReceipt(pol); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"><Receipt className="h-4 w-4" />View Receipt</button>
+                                </div>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -1967,7 +1957,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {isPaymentModalOpen && selectedPolicyForPayment && (
         <AnimatePresence>
           <motion.div initial={{ opacity: 0, y: 14, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: 0.99 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-xl w-full max-w-md max-h-[82vh] p-6 flex flex-col shadow-xl border border-slate-100 animate-in zoom-in-95 duration-200 relative overflow-hidden text-left">
+          <div className="bg-white rounded-xl w-full max-w-lg max-h-[90dvh] p-5 sm:p-6 flex flex-col shadow-xl border border-slate-100 animate-in zoom-in-95 duration-200 relative overflow-hidden text-left">
             <div className="absolute top-0 left-0 right-0 h-1 bg-slate-850" />
 
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 shrink-0 mb-4">
@@ -1989,7 +1979,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleRecordPaymentSubmit} className="flex-1 flex flex-col min-h-0">
+            <form onSubmit={handleRecordPaymentSubmit} className="flex flex-1 flex-col min-h-0 overflow-hidden">
               <div className="flex-1 overflow-y-auto space-y-4 pr-1 pb-3 text-xs">
                 <div className="bg-slate-50 border border-slate-100 p-3 rounded-lg space-y-1.5">
                   <div className="text-micro text-slate-400 font-normal uppercase tracking-wider">Account Details</div>
@@ -2021,7 +2011,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       placeholder="Enter amount collected"
                       required
                       step="any"
-                      className="w-full pl-7 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-normal focus:outline-none focus:border-slate-800 focus:bg-white transition-all text-slate-950"
+                      className="w-full pl-14 pr-4 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-mono font-normal focus:outline-none focus:border-slate-800 focus:bg-white transition-all text-slate-950"
                     />
                   </div>
                   {Number(paymentAmount) > getOutstandingPremium(selectedPolicyForPayment) && (
@@ -2032,7 +2022,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 </div>
 
                 {/* Method & Date Row */}
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <Combobox
                       label="Method *"

@@ -375,7 +375,7 @@ export const NewClaimView: React.FC<NewClaimViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigateTab('accounts')}
-                      className="self-start sm:self-auto rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-teal-800"
+                      className="self-start sm:self-auto inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
                     >
                       Go to Accounts to Pay
                     </button>
@@ -508,7 +508,7 @@ export const NewClaimView: React.FC<NewClaimViewProps> = ({
                <button
                  type="button"
                  onClick={handleSaveDraft}
-                 className="text-xs font-normal text-slate-700 hover:text-slate-900 transition-colors bg-slate-100 hover:bg-slate-200 px-3.5 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 shrink-0"
+                 className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 shrink-0"
                 >
               <Bookmark className="w-3.5 h-3.5 text-amber-600" />
              <span>Save as Draft</span>
@@ -517,7 +517,7 @@ export const NewClaimView: React.FC<NewClaimViewProps> = ({
              <button
              type="submit"
              disabled={isSaving}
-             className="bg-gradient-to-r from-rose-600 to-orange-600 hover:from-rose-500 hover:to-orange-500 text-white font-normal text-xs px-6 py-2.5 rounded-xl shadow-lg shadow-teal-900/25 transition-all cursor-pointer"
+             className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-700 disabled:cursor-not-allowed disabled:opacity-60"
              >
               {isSaving ? 'Saving…' : 'Register New Claim'}
               </button>

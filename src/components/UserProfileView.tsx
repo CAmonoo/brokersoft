@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { AuthUser as User } from '../supabase';
 import { Activity, Building2, CheckCircle2, CircleUserRound, Clock3, FolderLock, KeyRound, Pencil, ShieldCheck, UserRound, X } from 'lucide-react';
 import type { Client, DocumentItem, UserAccount, UserRole } from '../types';
 import { DocumentsView } from './DocumentsView';
 import { getOwnProfileActivity, updateOwnProfile } from '../database';
 import type { ProfileActivityEntry } from '../database';
-import { sendPasswordResetEmail } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, sendPasswordResetEmail } from '../supabase';
 
 type ProfileSection = 'overview' | 'personal' | 'professional' | 'security' | 'activity' | 'documents';
 

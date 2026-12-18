@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Bell, CheckCircle2, RefreshCw } from 'lucide-react';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 import { getDatabaseRecords, saveToDb } from '../database';
 
 type ReminderItem = {

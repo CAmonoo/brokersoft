@@ -21,6 +21,7 @@ import {
   Lock,
   RotateCcw,
   User,
+  Upload,
 } from 'lucide-react';
 import { Combobox } from './Combobox';
 import { FilterDropdown } from './FilterDropdown';
@@ -30,6 +31,8 @@ import { Policy, Client, InsuranceCompanySetting, RiskTypeSetting, BranchSetting
 import { formatAccounting } from '../utils/formatUtils';
 import { getCollectedPremium, getOutstandingPremium, getPaymentStatusFromAmount, getPolicyPaymentStatus, validatePaymentStatusAmount } from '../utils/policyFinancials';
 import { getScheduledTaxRate } from '../utils/taxRateSchedule';
+import { BulkImportModal } from './BulkImportModal';
+import { normalizeImportHeader, parseImportDate, readImportFile } from '../utils/importRows';
 
 interface PoliciesViewProps {
   policies: Policy[];
@@ -94,18 +97,52 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
 
   const [activePolicyModal, setActivePolicyModal] = useState<Policy | null>(selectedPolicyFilter || null);
   const [activeDropdown, setActiveDropdown] = useState<string | null>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+
+  const handleImportPolicies = async (file: File) => {
+    const rows = await readImportFile(file);
+    if (rows.length < 2) return 'The selected file has no policy rows.';
+    const headers = rows[0].map(normalizeImportHeader);
+    const get = (cells: string[], ...keys: string[]) => { const index = headers.findIndex((header) => keys.includes(header)); return index >= 0 ? (cells[index] || '').trim() : ''; };
+    const seenPolicyNumbers = new Set(policies.map((policy) => policy.policyNumber.trim().toLowerCase()));
+    let imported = 0; let skipped = 0;
+    for (const [index, cells] of rows.slice(1).entries()) {
+      const policyNumber = get(cells, 'policynumber', 'policy', 'number');
+      const clientLabel = get(cells, 'clientname', 'client', 'clientid');
+      const client = clients.find((item) => item.id.toLowerCase() === clientLabel.toLowerCase() || (item.companyName || item.name).toLowerCase() === clientLabel.toLowerCase() || item.name.toLowerCase() === clientLabel.toLowerCase());
+      const riskType = get(cells, 'risktype', 'riskcategory');
+      const insuranceCompany = get(cells, 'insurancecompany', 'insurer');
+      const effectiveDate = parseImportDate(get(cells, 'effectivedate', 'inceptiondate'));
+      const expirationDate = parseImportDate(get(cells, 'expirationdate', 'expirydate', 'expiration'));
+      const premium = Number(get(cells, 'annualpremium', 'premium').replace(/[^0-9.-]/g, ''));
+      if (!policyNumber || seenPolicyNumbers.has(policyNumber.toLowerCase()) || !client || !riskType || !insuranceCompany || !effectiveDate || !expirationDate || !Number.isFinite(premium) || premium < 0) { skipped += 1; continue; }
+      const paidAmount = Math.min(Math.max(Number(get(cells, 'paidamount', 'amountpaid').replace(/[^0-9.-]/g, '')) || 0, 0), premium);
+      const statusValue = get(cells, 'status', 'policystatus');
+      const policy: Policy = {
+        id: `pol-import-${Date.now()}-${index}`, clientId: client.id, clientName: client.companyName || client.name,
+        policyNumber, riskType, insuranceCompany, effectiveDate, inceptionDate: effectiveDate, expirationDate,
+        annualPremium: premium, coverageLimit: get(cells, 'coveragelimit', 'suminsured'),
+        status: (['Active', 'Expiring Soon', 'In Renewal', 'Expired', 'Lapsed'].includes(statusValue) ? statusValue : expirationDate < new Date().toISOString().slice(0, 10) ? 'Expired' : 'Active') as Policy['status'],
+        paymentStatus: paidAmount >= premium && premium > 0 ? 'Paid' : paidAmount > 0 ? 'Part Payment' : 'Outstanding',
+        paidAmount, autoRenewal: false, documentIds: [], currency: get(cells, 'currency') || 'GHS',
+        businessType: 'New', exchangeRate: 1, nicCharges: 0, riskDescription: get(cells, 'riskdescription', 'description'),
+      };
+      try { await onAddPolicy(policy); imported += 1; seenPolicyNumbers.add(policyNumber.toLowerCase()); } catch { skipped += 1; }
+    }
+    return `Imported ${imported} polic${imported === 1 ? 'y' : 'ies'}${skipped ? `; skipped ${skipped} invalid, unlinked, or duplicate row${skipped === 1 ? '' : 's'}` : ''}.`;
+  };
 
   // States for the custom Update Payment Status Modal
   const [policyToUpdatePayment, setPolicyToUpdatePayment] = useState<Policy | null>(null);
-  const [paymentAmountInput, setPaymentAmountInput] = useState<number>(0);
+  const [paymentAmountInput, setPaymentAmountInput] = useState('');
   const [finalizePaymentInput, setFinalizePaymentInput] = useState<boolean>(false);
   const paymentStatusInput = policyToUpdatePayment
-    ? getPaymentStatusFromAmount(paymentAmountInput, policyToUpdatePayment.annualPremium)
+    ? getPaymentStatusFromAmount(Number(paymentAmountInput) || 0, policyToUpdatePayment.annualPremium)
     : 'Outstanding';
 
   const handleStartUpdatePayment = (pol: Policy) => {
     setPolicyToUpdatePayment(pol);
-    setPaymentAmountInput(getCollectedPremium(pol));
+    setPaymentAmountInput('');
     setFinalizePaymentInput(pol.isImmutable || false);
   };
 
@@ -347,6 +384,7 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
                 <span>Reset</span>
               </button>
             )}
+            <button type="button" onClick={() => setIsImportOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"><Upload className="h-4 w-4" />Import Policies</button>
             <button
               type="button"
               onClick={onNewPolicy}
@@ -643,8 +681,9 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
               <form 
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const status = getPaymentStatusFromAmount(paymentAmountInput, policyToUpdatePayment.annualPremium);
-                  const paymentError = validatePaymentStatusAmount(status, paymentAmountInput, policyToUpdatePayment.annualPremium);
+                  const amountReceived = Number(paymentAmountInput) || 0;
+                  const status = getPaymentStatusFromAmount(amountReceived, policyToUpdatePayment.annualPremium);
+                  const paymentError = validatePaymentStatusAmount(status, amountReceived, policyToUpdatePayment.annualPremium);
                   if (paymentError) {
                     window.alert(paymentError);
                     return;
@@ -652,7 +691,7 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
                   const updated: Policy = {
                     ...policyToUpdatePayment,
                     paymentStatus: status,
-                    paidAmount: paymentAmountInput,
+                    paidAmount: amountReceived,
                     isImmutable: finalizePaymentInput
                   };
                   onUpdatePolicy(updated);
@@ -681,7 +720,7 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
                       <label className="block text-helper font-normal text-black/40 uppercase tracking-widest">Payment Amount (GH₵)</label>
                       <button
                         type="button"
-                        onClick={() => setPaymentAmountInput(policyToUpdatePayment.annualPremium)}
+                        onClick={() => setPaymentAmountInput(String(policyToUpdatePayment.annualPremium))}
                         className="text-micro text-teal-700 font-normal hover:underline cursor-pointer"
                       >
                         Set Full Premium ({formatAccounting(policyToUpdatePayment.annualPremium, 'GH₵')})
@@ -694,7 +733,8 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
                         max={policyToUpdatePayment.annualPremium}
                         step="0.01"
                         value={paymentAmountInput}
-                        onChange={(e) => setPaymentAmountInput(parseFloat(e.target.value) || 0)}
+                        onChange={(e) => setPaymentAmountInput(e.target.value)}
+                        placeholder="Enter amount received"
                         className="w-full bg-black/[0.02] border border-black/[0.08] rounded-2xl px-4 py-3 text-sm text-apple-dark font-mono font-normal focus:outline-none focus:ring-2 focus:ring-apple-blue/20 focus:border-apple-blue focus:bg-white transition-all"
                         required
                       />
@@ -867,7 +907,7 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
                     <div className="grid grid-cols-2 gap-4 text-xs">
                       <div>
                         <span className="text-slate-400 block text-micro uppercase font-medium">Currency & FX Rate</span>
-                        <span className="font-semibold text-slate-900 block mt-0.5">{activePolicyModal.currency || 'USD'}</span>
+                        <span className="font-semibold text-slate-900 block mt-0.5">{activePolicyModal.currency || 'GHS'}</span>
                         <span className="text-micro text-slate-400 font-mono mt-0.5 block">Rate: {activePolicyModal.exchangeRate || '1.00'}</span>
                       </div>
                       <div>
@@ -1011,6 +1051,7 @@ export const PoliciesView: React.FC<PoliciesViewProps> = ({
           </div>
         </motion.div>
       )}</AnimatePresence>}
+      <BulkImportModal type="policies" open={isImportOpen} onClose={() => setIsImportOpen(false)} onImport={handleImportPolicies} />
     </div>
   );
 };

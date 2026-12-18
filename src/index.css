@@ -5,7 +5,7 @@
   --color-apple-blue: #C4161C;
   --color-apple-dark: #25282E;
   --color-apple-teal: #C4161C;
-  --font-sans: "Inter", Arial, sans-serif;
+  --font-sans: "Roboto", Arial, sans-serif;
   --font-weight-thin: 400;
   --font-weight-extralight: 400;
   --font-weight-light: 400;
@@ -155,14 +155,14 @@
   
   body {
     @apply bg-gradient-to-br from-slate-100 via-indigo-50/30 to-blue-50/40 text-apple-dark selection:bg-[#C4161C]/20 transition-colors duration-300 min-h-screen overflow-x-clip;
-    font-family: "Inter", Arial, sans-serif;
+    font-family: "Roboto", Arial, sans-serif;
     font-size: var(--type-body-size);
     line-height: var(--type-body-line);
     letter-spacing: 0;
   }
 
   h1, h2, h3, h4, h5, h6, button, input, select, textarea {
-    font-family: "Inter", Arial, sans-serif;
+    font-family: "Roboto", Arial, sans-serif;
   }
 
   h1 {
@@ -559,7 +559,7 @@
     z-index: 60;
     right: 24px;
     bottom: 24px;
-    font-family: "Inter", Arial, sans-serif;
+    font-family: "Roboto", Arial, sans-serif;
     transition: transform 300ms ease, opacity 200ms ease;
   }
 

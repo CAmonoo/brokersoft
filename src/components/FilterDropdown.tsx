@@ -152,7 +152,7 @@ export const FilterDropdown: React.FC<FilterDropdownProps> = ({
         disabled={disabled || loading}
         onClick={() => setOpen((isOpen) => !isOpen)}
         onKeyDown={handleKeyDown}
-        className={`flex h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-left text-support font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/25 focus-visible:border-teal-700/40 disabled:cursor-not-allowed disabled:opacity-55 ${className}`}
+        className={`flex h-[42px] w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-left text-xs font-medium text-slate-700 shadow-sm transition-colors hover:border-slate-300 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700/25 focus-visible:border-teal-700/40 disabled:cursor-not-allowed disabled:opacity-55 ${className}`}
       >
         <span className="min-w-0 truncate">{loading ? 'Loading…' : selected?.label || placeholder}</span>
         {loading
@@ -193,7 +193,7 @@ export const FilterDropdown: React.FC<FilterDropdownProps> = ({
                     optionRefs.current[next]?.focus();
                   }
                 }}
-                className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none ${value === option.value ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700'}`}
+                className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none ${value === option.value ? 'bg-slate-100 font-semibold text-slate-900' : 'text-slate-700'}`}
               >
                 <span className="truncate">{option.label}</span>
                 {value === option.value && <Check aria-hidden="true" className="h-4 w-4 shrink-0 text-apple-blue" />}

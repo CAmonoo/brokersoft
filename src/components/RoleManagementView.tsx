@@ -1,28 +1,31 @@
 import { AnimatePresence, motion } from 'motion/react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Table, TableHead, TableBody, TableRow, TableHeader, TableCell } from './Table';
-import { AlertTriangle, Check, ChevronRight, ClipboardList, Edit2, KeyRound, Plus, Search, Trash2, Users, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronRight, ClipboardList, Edit2, KeyRound, Plus, Trash2, Users, X } from 'lucide-react';
 import { deleteFromDb, getSystemAuditTrail, saveToDb } from '../database';
 import type { SystemAuditEntry } from '../database';
-import { PermissionKey, UserAccount, UserRole } from '../types';
+import type { PermissionKey, UserAccount, UserRole } from '../types';
 import { SearchFilterCard } from './SearchFilterCard';
+import { SETTINGS_ACTION_BUTTON_CLASS } from './SettingsControlsBar';
 
 type ViewTab = 'permission-sets' | 'assignments' | 'audit';
 type AuditEvent = Omit<SystemAuditEntry, 'role'>;
 
 const normalizeAuditEntry = (entry: Record<string, unknown>): AuditEvent => ({
-  id: String(entry.id || 'unknown'),
-  timestamp: String(entry.timestamp || entry.createdAt || ''),
-  user: String(entry.user || entry.actor || 'Unknown user'),
-  module: String(entry.module || 'Team'),
-  resourceId: String(entry.resourceId || entry.target || '—'),
-  action: String(entry.action || 'Activity'),
-  status: String(entry.status || 'Success'),
+  id: String(entry.id ?? 'unknown'),
+  timestamp: String(entry.timestamp ?? entry.createdAt ?? ''),
+  user: String(entry.user ?? entry.actor ?? 'Unknown user'),
+  module: String(entry.module ?? 'Team'),
+  resourceId: String(entry.resourceId ?? entry.target ?? '—'),
+  action: String(entry.action ?? 'Activity'),
+  status: String(entry.status ?? 'Success'),
 });
 
 const permissionGroups: { name: string; description: string; keys: PermissionKey[] }[] = [
   { name: 'Administration', description: 'Read, edit, or remove SmartBroker system configuration and access settings.', keys: ['read_settings', 'update_settings', 'delete_settings'] },
-  { name: 'Dashboard', description: 'View business performance and portfolio metrics.', keys: ['read_dashboard'] },
+  { name: 'Dashboard', description: 'Manage dashboard access and business performance views.', keys: ['create_dashboard', 'read_dashboard', 'update_dashboard', 'delete_dashboard'] },
+  { name: 'Marketing', description: 'Manage marketing activities and records.', keys: ['create_marketing', 'read_marketing', 'update_marketing', 'delete_marketing'] },
+  { name: 'Accounts', description: 'Manage account records and related information.', keys: ['create_accounts', 'read_accounts', 'update_accounts', 'delete_accounts'] },
   { name: 'Clients Page', description: 'Manage client records.', keys: ['create_clients', 'read_clients', 'update_clients', 'delete_clients'] },
   { name: 'Claims Page', description: 'Manage claims and claim records.', keys: ['create_claims', 'read_claims', 'update_claims', 'delete_claims'] },
   { name: 'Policies', description: 'Manage policy records.', keys: ['create_policies', 'read_policies', 'update_policies', 'delete_policies'] },
@@ -79,7 +82,7 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
   const [selectedUserId, setSelectedUserId] = useState('');
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
   const [audit, setAudit] = useState<AuditEvent[]>([]);
-  const [auditLoading, setAuditLoading] = useState(true);
+  const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
   const [selectedAudit, setSelectedAudit] = useState<AuditEvent | null>(null);
   const [saving, setSaving] = useState(false);
@@ -100,7 +103,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
     } finally { setAuditLoading(false); }
   };
 
-  useEffect(() => { void refreshAudit(); }, []);
 
   useEffect(() => {
     if (!confirm) return;
@@ -183,7 +185,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
         for (const user of changedUsers) await saveToDb('users', user.id, user);
         setUsers((current) => current.map((user) => changedUsers.find((changed) => changed.id === user.id) || user));
         setRoles((current) => current.filter((item) => item.id !== role.id));
-        await refreshAudit();
         showToast(`Deleted permission set: ${role.name}`);
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete the permission set.'); }
       finally { setSaving(false); setConfirm(null); }
@@ -218,7 +219,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
         });
         for (const user of updates) await saveToDb('users', user.id, user);
         setUsers((current) => current.map((user) => updates.find((changed) => changed.id === user.id) || user));
-        await refreshAudit();
         showToast(`Members updated for ${managedRole.name}`);
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update role members.'); }
       finally { setSaving(false); setConfirm(null); }
@@ -247,7 +247,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
           await saveToDb('users', user.id, updated);
         }
         setUsers((current) => current.map((user) => affected.some((item) => item.id === user.id) ? { ...user, roleName: (user.roleIds?.length ? user.roleIds : [user.roleId]).map((id) => id === next.id ? next.name : roles.find((role) => role.id === id)?.name).filter(Boolean).join(', ') } : user));
-        await refreshAudit();
         setEditing(null); setEditorOpen(false); showToast(`${editing ? 'Updated' : 'Created'} permission set: ${next.name}`);
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save the permission set.'); }
       finally { setSaving(false); setConfirm(null); }
@@ -271,7 +270,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
         const roleNames = selectedRoleIds.map((id) => roles.find((role) => role.id === id)?.name).filter((item): item is string => Boolean(item));
         const updated: UserAccount = { ...selectedUser, roleIds: selectedRoleIds, roleId: selectedRoleIds[0] || '', roleName: roleNames.join(', ') };
         await saveToDb('users', selectedUser.id, updated); setUsers((current) => current.map((user) => user.id === updated.id ? updated : user));
-        await refreshAudit();
         showToast(`Access updated for ${selectedUser.name}`);
       } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not update user access.'); }
       finally { setSaving(false); setConfirm(null); }
@@ -286,11 +284,11 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
     await commit();
   };
 
-  const tabButton = (id: ViewTab, label: string) => <button key={id} type="button" onClick={() => { setTab(id); if (id !== 'audit') setSelectedAudit(null); }} aria-current={tab === id ? 'page' : undefined} className={`border-b-2 px-4 py-3 text-sm transition-colors ${focusClass} ${tab === id ? 'border-teal-700 font-semibold text-teal-700' : 'border-transparent text-teal-700 hover:text-teal-800'}`}>{label}</button>;
+  const tabButton = (id: ViewTab, label: string) => <button key={id} type="button" onClick={() => { setTab(id); if (id === 'audit') { setSelectedAudit(null); void refreshAudit(); } else { setSelectedAudit(null); } }} aria-current={tab === id ? 'page' : undefined} className={`border-b-2 px-4 py-3 text-sm transition-colors ${focusClass} ${tab === id ? 'border-teal-700 font-semibold text-teal-700' : 'border-transparent text-teal-700 hover:text-teal-800'}`}>{label}</button>;
 
   return <section className="space-y-6" aria-label="Roles and permissions management">
     <div className="flex flex-wrap items-end justify-between gap-4">
-      <div><h2 className="text-xl font-semibold text-apple-dark">Roles &amp; Permissions</h2><p className="mt-1 text-sm text-slate-500">Manage permission sets, user access, and change history.</p></div>
+      <div><h2 className="text-xl font-semibold text-apple-dark">Roles &amp; Permissions</h2><p className="mt-1 text-sm text-slate-500">Manage permission sets and user access.</p></div>
     </div>
     <nav className="flex gap-2 overflow-x-auto border-b border-slate-200" aria-label="Role management views">{tabButton('permission-sets', 'Permission Sets')}{tabButton('assignments', 'User Assignments')}{tabButton('audit', 'Audit Trail')}</nav>
 
@@ -346,11 +344,43 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
           })}
         </div>
       </div>
-    </form> : <div className="space-y-4">
-      <SearchFilterCard value={roleSearch} onChange={setRoleSearch} ariaLabel="Search roles" placeholder="Search role name or description" variant="bare" className="w-full">
-        <select aria-label="Filter roles" value={roleTypeFilter} onChange={(event) => setRoleTypeFilter(event.target.value as typeof roleTypeFilter)} className={`h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 ${focusClass}`}><option value="all">All roles</option><option value="system">System roles</option><option value="custom">Custom roles</option></select>
-        {tab === 'permission-sets' && <button onClick={() => openEditor()} className={`apple-button-primary !h-11 flex items-center gap-2 whitespace-nowrap ${focusClass}`}><Plus size={16} /> Create New Role</button>}
-      </SearchFilterCard>
+    </form> : tab === 'permission-sets' ? <div className="space-y-4">
+      <div className="flex w-full items-center justify-between gap-4">
+  <SearchFilterCard
+    value={roleSearch}
+    onChange={setRoleSearch}
+    ariaLabel="Search roles"
+    placeholder="Search role name or description"
+    variant="bare"
+    className="w-full max-w-[70%] flex-none"
+  >
+    <select
+      aria-label="Filter roles"
+      value={roleTypeFilter}
+      onChange={(event) =>
+        setRoleTypeFilter(event.target.value as typeof roleTypeFilter)
+      }
+      className={`h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 ${focusClass}`}
+    >
+      <option value="all">All roles</option>
+      <option value="system">System roles</option>
+      <option value="custom">Custom roles</option>
+    </select>
+  </SearchFilterCard>
+
+  
+    {tab === 'permission-sets' && (
+  <button
+    type="button"
+    onClick={() => openEditor()}
+    className={`${SETTINGS_ACTION_BUTTON_CLASS} shrink-0`}
+  >
+    <Plus className="w-5 h-5" />
+    <span>Create New Role</span>
+  </button>
+
+  )}
+</div>
       {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p>}
       <div className="apple-card overflow-x-auto">
         <Table aria-label="Roles and permissions" className="w-full min-w-[760px] text-left text-sm">
@@ -367,25 +397,72 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
         </Table>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-slate-500">{filteredRoles.length ? `Showing ${(rolePage - 1) * pageSize + 1}–${Math.min(rolePage * pageSize, filteredRoles.length)} of ${filteredRoles.length} roles` : '0 roles'}</p><div className="flex items-center gap-2" aria-label="Role table pagination"><button disabled={rolePage <= 1} onClick={() => setRolePage((page) => Math.max(1, page - 1))} className={`rounded-lg border border-teal-200 px-3 py-2 text-sm text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40 ${focusClass}`}>Previous</button><span className="px-2 text-sm text-slate-600" aria-live="polite">Page {rolePage} of {totalRolePages}</span><button disabled={rolePage >= totalRolePages} onClick={() => setRolePage((page) => Math.min(totalRolePages, page + 1))} className={`rounded-lg border border-teal-200 px-3 py-2 text-sm text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40 ${focusClass}`}>Next</button></div></div>
-    </div>}
+    </div> : null}
 
     {tab === 'assignments' && managedRole && <section className="apple-card space-y-4 p-5" aria-labelledby="member-manager-title">
       <div><button onClick={() => setManagedRoleId(null)} className={`mb-2 text-sm font-medium text-teal-700 ${focusClass}`}>← All user assignments</button><h3 id="member-manager-title" className="text-xl font-semibold text-apple-dark">Manage members · {managedRole.name}</h3><p className="mt-1 text-sm text-slate-500">Select members to add or remove. Their other permission sets will stay assigned.</p></div>
-      <SearchFilterCard value={userSearch} onChange={setUserSearch} ariaLabel="Search members" placeholder="Search by name, email, or role" variant="bare" className="w-full">
+      <SearchFilterCard value={userSearch} onChange={setUserSearch} ariaLabel="Search members" placeholder="Search by name, email, or role" variant="bare" className="w-full max-w-[60%]">
         <select aria-label="Filter members by status" value={userStatusFilter} onChange={(event) => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className={`h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm ${focusClass}`}><option value="all">All user statuses</option><option value="Active">Active</option><option value="Pending Invite">Pending invite</option><option value="Suspended">Suspended</option></select>
         <button disabled={saving} onClick={saveManagedMembers} className={`apple-button-primary !h-11 whitespace-nowrap ${focusClass}`}>{saving ? 'Saving…' : 'Review & Save Members'}</button>
       </SearchFilterCard>
       <div className="overflow-hidden rounded-xl border border-slate-200"><div className="flex items-center justify-between bg-slate-50 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500"><span>Team member and current roles</span><span>{memberSelection.length} selected</span></div><div className="max-h-[460px] divide-y divide-slate-100 overflow-y-auto">{filteredUsers.map((user) => { const currentIds = user.roleIds?.length ? user.roleIds : user.roleId ? [user.roleId] : []; const currentNames = currentIds.map((id) => roles.find((role) => role.id === id)?.name).filter(Boolean).join(', ') || 'No roles'; return <label key={user.id} className="flex cursor-pointer items-start gap-3 px-4 py-3 hover:bg-slate-50"><input type="checkbox" checked={memberSelection.includes(user.id)} onChange={(event) => setMemberSelection((current) => event.target.checked ? [...new Set([...current, user.id])] : current.filter((id) => id !== user.id))} className="mt-1 accent-teal-700" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{user.name}</span><span className="block truncate text-xs text-slate-500">{user.email} · {user.status}</span><span className="mt-1 block text-xs text-slate-600">Current roles: {currentNames}</span></span><span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${currentIds.includes(managedRole.id) ? 'bg-teal-50 text-teal-700' : 'bg-teal-50 text-teal-700'}`}>{currentIds.includes(managedRole.id) ? 'Member' : 'Not assigned'}</span></label>; })}{!filteredUsers.length && <p className="p-8 text-center text-sm text-slate-500">No users match your search or filter.</p>}</div></div>
       {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
     </section>}
-    {tab === 'assignments' && !managedRole && <div className="grid gap-5 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.5fr)]"><div className="apple-card p-4"><SearchFilterCard value={userSearch} onChange={setUserSearch} ariaLabel="Search users" placeholder="Search users" variant="bare" className="w-full" /><label htmlFor="user-status-filter" className="sr-only">Filter users by status</label><select id="user-status-filter" value={userStatusFilter} onChange={(event) => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className={`mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm ${focusClass}`}><option value="all">All user statuses</option><option value="Active">Active</option><option value="Pending Invite">Pending invite</option><option value="Suspended">Suspended</option></select><ul className="mt-3 max-h-[480px] divide-y divide-slate-100 overflow-y-auto">{filteredUsers.map((user) => <li key={user.id}><button onClick={() => { chooseUser(user); setError(''); }} className={`w-full rounded-lg p-3 text-left text-teal-800 hover:bg-teal-50 ${focusClass} ${selectedUserId === user.id ? 'bg-teal-50' : ''}`}><span className="block text-sm font-medium text-slate-800">{user.name}</span><span className="block truncate text-xs text-slate-500">{user.email}</span><span className="mt-1 block text-xs text-slate-500">{user.roleName || 'No roles assigned'}</span></button></li>)}{!filteredUsers.length && <li className="p-4 text-sm text-slate-500">No users found.</li>}</ul></div><div className="apple-card p-5">{selectedUser ? <><div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="text-lg font-semibold text-apple-dark">Assign permission sets</h3><p className="mt-1 text-sm text-slate-500">{selectedUser.name} · {selectedUser.email}</p></div><button onClick={saveAssignment} disabled={saving} className={`apple-button-primary ${focusClass}`}>{saving ? 'Saving…' : 'Review & Save'}</button></div><div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current access</p><p className="mt-1 text-sm text-slate-700">{assignedIds.map((id) => roles.find((role) => role.id === id)?.name).filter(Boolean).join(', ') || 'No permission sets assigned'}</p></div><div className="mt-4 space-y-2">{roles.map((role) => <label key={role.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 hover:bg-slate-50 ${selectedRoleIds.includes(role.id) ? 'border-apple-blue bg-blue-50/50' : 'border-slate-200'}`}><input type="checkbox" checked={selectedRoleIds.includes(role.id)} onChange={(event) => setSelectedRoleIds((current) => event.target.checked ? [...current, role.id] : current.filter((id) => id !== role.id))} className="mt-0.5 accent-blue-700" /><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{role.name}</span><span className="mt-0.5 block text-xs text-slate-500">{role.permissions.length} permissions · {role.description || 'No description'}</span>{role.permissions.some((permission) => sensitive.has(permission)) && <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-amber-800"><AlertTriangle size={12} /> Includes sensitive access</span>}</span></label>)}</div>{error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}<p className="mt-4 text-xs text-slate-500">Review the current roles above before saving. Access changes that add permissions require confirmation.</p></> : <div className="py-16 text-center"><Users className="mx-auto text-slate-300" size={32} /><p className="mt-3 text-sm text-slate-500">Select a user to review or change their roles.</p></div>}</div></div>}
+    {tab === 'assignments' && !managedRole && <div className="grid gap-5 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.5fr)]">
+      <div className="apple-card p-4">
+        <SearchFilterCard value={userSearch} onChange={setUserSearch} ariaLabel="Search users" placeholder="Search users" variant="bare" className="w-full" />
+        <label htmlFor="user-status-filter" className="sr-only">Filter users by status</label>
+        <select id="user-status-filter" value={userStatusFilter} onChange={(event) => setUserStatusFilter(event.target.value as typeof userStatusFilter)} className={`mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm ${focusClass}`}>
+          <option value="all">All user statuses</option>
+          <option value="Active">Active</option>
+          <option value="Pending Invite">Pending invite</option>
+          <option value="Suspended">Suspended</option>
+          </select>
+          <ul className="mt-3 max-h-[480px] divide-y divide-slate-100 overflow-y-auto">{filteredUsers.map((user) => <li key={user.id}>
+            <button onClick={() => { chooseUser(user); setError(''); }} className={`w-full rounded-lg p-3 text-left text-teal-800 hover:bg-teal-50 ${focusClass} ${selectedUserId === user.id ? 'bg-teal-50' : ''}`}>
+              <span className="block text-sm font-medium text-slate-800">{user.name}</span>
+              <span className="block truncate text-xs text-slate-500">{user.email}</span>
+              <span className="mt-1 block text-xs text-slate-500">{user.roleName || 'No roles assigned'}</span>
+              </button>
+              </li>)}{!filteredUsers.length && <li className="p-4 text-sm text-slate-500">No users found.</li>}</ul>
+              </div>
+              <div className="apple-card p-5">{selectedUser ? <>
+              <div className="flex flex-wrap items-center justify-between gap-3"><div>
+              <h3 className="text-lg font-semibold text-apple-dark">Assign permission sets</h3>
+              <p className="mt-1 text-sm text-slate-500">{selectedUser.name} · {selectedUser.email}</p></div>
+              <button onClick={saveAssignment} disabled={saving} className={`apple-button-primary ${focusClass}`}>{saving ? 'Saving…' : 'Review & Save'}</button></div>
+              <div className="mt-4 rounded-xl bg-slate-50 p-4"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Current access</p>
+              <p className="mt-1 text-sm text-slate-700">{assignedIds.map((id) => roles.find((role) => role.id === id)?.name).filter(Boolean).join(', ') || 'No permission sets assigned'}</p></div>
+              <div className="mt-4 space-y-2">{roles.map((role) => <label key={role.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 hover:bg-slate-50 ${selectedRoleIds.includes(role.id) ? 'border-apple-blue bg-blue-50/50' : 'border-slate-200'}`}>
+              <input type="checkbox" checked={selectedRoleIds.includes(role.id)} onChange={(event) => setSelectedRoleIds((current) => event.target.checked ? [...current, role.id] : current.filter((id) => id !== role.id))} className="mt-0.5 accent-blue-700" />
+              <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-800">{role.name}</span>
+              <span className="mt-0.5 block text-xs text-slate-500">{role.permissions.length} permissions · {role.description || 'No description'}</span>{role.permissions.some((permission) => sensitive.has(permission)) && <span className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-amber-800"></span>}</span></label>)}</div>{error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
+              <p className="mt-4 text-xs text-slate-500">Review the current roles above before saving. Access changes that add permissions require confirmation.</p></> : <div className="py-16 text-center">
+              <Users className="mx-auto text-slate-300" size={32} />
+              <p className="mt-3 text-sm text-slate-500">Select a user to review or change their roles.</p>
+              </div>}
+              </div>
+              </div>}
 
     {tab === 'audit' && <div className="space-y-4">
-      <SearchFilterCard value={auditSearch} onChange={setAuditSearch} ariaLabel="Search system audit trail" placeholder="Search by user, module, resource, or action" variant="bare" className="w-full">
-        <button onClick={() => void refreshAudit()} disabled={auditLoading} className={`apple-button-secondary !h-11 whitespace-nowrap ${focusClass}`}>
-          {auditLoading ? 'Refreshing…' : 'Refresh'}
-        </button>
-      </SearchFilterCard>
+      <div className="flex w-full items-center justify-between gap-4">
+  <SearchFilterCard
+    value={auditSearch}
+    onChange={setAuditSearch}
+    ariaLabel="Search system audit trail"
+    placeholder="Search by user, module, resource, or action"
+    variant="bare"
+    className="w-full max-w-[50%]"
+  />
+
+  <button
+    onClick={() => void refreshAudit()}
+    disabled={auditLoading}
+    className={`apple-button-primary !h-11 whitespace-nowrap rounded-xl ${focusClass}`}
+  >
+    {auditLoading ? 'Refreshing…' : 'Refresh'}
+  </button>
+</div>
       {auditError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{auditError}</p>}
       <div className="apple-card overflow-x-auto">
         <Table aria-label="System audit trail" className="w-full min-w-[980px] text-left text-sm">
@@ -472,6 +549,6 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
       )}</AnimatePresence>}
     </div>}
 
-    {<AnimatePresence>{confirm && <motion.div initial={{ opacity: 0, y: 14, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: 0.99 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirm(null); }}><section ref={confirmDialogRef} role="alertdialog" aria-modal="true" aria-labelledby="access-confirm-title" className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800"><AlertTriangle size={20} /></span><div><h3 id="access-confirm-title" className="text-lg font-semibold text-slate-900">{confirmTitle}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{confirmText}</p></div></div><div className="mt-6 flex justify-end gap-2"><button onClick={() => setConfirm(null)} className={`apple-button-secondary ${focusClass}`}>Go back</button><button onClick={() => void confirm()} className={`apple-button-primary ${focusClass}`}>{confirmTitle === 'Confirm role deletion' ? 'Delete Role' : 'Confirm & Save'}</button></div>    <button type="button" aria-label="Close confirmation" onClick={() => setConfirm(null)} className={`absolute right-4 top-4 rounded p-1 text-teal-700 hover:bg-teal-50 ${focusClass}`}><X size={16} /></button></section></motion.div>}</AnimatePresence>}
+    {<AnimatePresence>{confirm && <motion.div initial={{ opacity: 0, y: 14, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: 0.99 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setConfirm(null); }}><section ref={confirmDialogRef} role="alertdialog" aria-modal="true" aria-labelledby="access-confirm-title" className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"><div className="flex items-start gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-800"><AlertTriangle size={20} /></span><div><h3 id="access-confirm-title" className="text-lg font-semibold text-slate-900">{confirmTitle}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{confirmText}</p></div></div><div className="mt-6 flex justify-end gap-2"><button onClick={() => setConfirm(null)} className={`apple-button-secondary ${focusClass}`}>Go back</button><button disabled={saving} onClick={() => void confirm()} className={`apple-button-primary ${focusClass}`}>{saving ? 'Saving…' : confirmTitle === 'Confirm role deletion' ? 'Delete Role' : 'Confirm & Save'}</button></div>    <button type="button" aria-label="Close confirmation" onClick={() => setConfirm(null)} className={`absolute right-4 top-4 rounded p-1 text-teal-700 hover:bg-teal-50 ${focusClass}`}><X size={16} /></button></section></motion.div>}</AnimatePresence>}
   </section>;
 };

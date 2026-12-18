@@ -1,9 +1,8 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Table, TableHead, TableBody, TableRow, TableHeader, TableCell } from './Table';
 import { saveToDb, deleteFromDb } from '../database';
-import { inviteUser } from '../firebase';
-import { SearchFilterCard } from './SearchFilterCard';
-import { sendSignInLinkToEmail } from 'firebase/auth';
+import { auth, inviteUser } from '../supabase';
+import { SettingsControlsBar, SETTINGS_ACTION_BUTTON_CLASS } from './SettingsControlsBar';
 import React, { useState, useMemo, useEffect } from 'react';
 import {
   Building2,
@@ -63,29 +62,12 @@ import {
   Policy,
   TaxSettings,
   TaxRateSetting,
-  TaxRatePeriodSetting,
 } from '../types';
 import { formatAccounting, parseAccounting } from '../utils/formatUtils';
 import { PERMISSIONS_LIST, INITIAL_CURRENCIES, INITIAL_RISK_CATEGORIES, INITIAL_BRANCHES, INITIAL_TAX_SETTINGS, INITIAL_CLAIM_STATUSES } from '../mockData';
 
 import { generateUserGuide } from '../utils/generateUserGuide';
 import { getCollectedPremium } from '../utils/policyFinancials';
-import { getScheduledTaxRate } from '../utils/taxRateSchedule';
-
-const toLocalDateInput = (date = new Date()) => {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-};
-
-const addLegacyRateDuration = (date: Date, duration: number, unit: 'days' | 'months' | 'years') => {
-  const next = new Date(date);
-  if (unit === 'days') next.setDate(next.getDate() + duration);
-  else if (unit === 'years') next.setFullYear(next.getFullYear() + duration);
-  else next.setMonth(next.getMonth() + duration);
-  return next;
-};
 
 const generateRiskCategoryCode = (name: string) => {
   const words = name
@@ -98,6 +80,18 @@ const generateRiskCategoryCode = (name: string) => {
     .filter((word) => !['AND', 'FOR', 'OF', 'THE'].includes(word))
     .map((word) => word.slice(0, 3))
     .join('-');
+};
+
+type TaxRateType = 'wht' | 'vat';
+
+type TaxRateHistoryEntry = {
+  id: string;
+  taxType: TaxRateType;
+  percentage: number;
+  effectiveDate: string;
+  changedBy: string;
+  changedAt: string;
+  status: 'Active' | 'Expired' | string;
 };
 
 interface SettingsViewProps {
@@ -177,80 +171,103 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [claimStatusFormError, setClaimStatusFormError] = useState('');
   const [claimStatusSearch, setClaimStatusSearch] = useState('');
 
-  const [taxForm, setTaxForm] = useState<{
-    withholdingTaxSchedule: Array<{ id: string; percentage: string; effectiveDate: string }>;
-    vatSchedule: Array<{ id: string; percentage: string; effectiveDate: string }>;
-  }>({
-    withholdingTaxSchedule: [{ id: 'wht-period-1', percentage: String(currentTaxSettings?.withholdingTaxPercentage ?? 7.5), effectiveDate: toLocalDateInput() }],
-    vatSchedule: [{ id: 'vat-period-1', percentage: String(currentTaxSettings?.vatPercentage ?? currentTaxSettings?.graTaxPercentage ?? 15), effectiveDate: toLocalDateInput() }],
+  const [taxForm, setTaxForm] = useState({
+    withholdingTaxPercentage: String(currentTaxSettings?.withholdingTaxPercentage ?? 7.5),
+    vatPercentage: String(currentTaxSettings?.vatPercentage ?? currentTaxSettings?.graTaxPercentage ?? 15),
+    withholdingTaxEffectiveDate: '',
+    vatEffectiveDate: '',
   });
+  const [taxSaving, setTaxSaving] = useState<TaxRateType | null>(null);
+  const [taxEditType, setTaxEditType] = useState<TaxRateType | null>(null);
+  const [taxHistoryType, setTaxHistoryType] = useState<TaxRateType | null>(null);
+  const [taxHistory, setTaxHistory] = useState<TaxRateHistoryEntry[]>([]);
+  const [taxEffectiveDateFallback, setTaxEffectiveDateFallback] = useState<Partial<Record<TaxRateType, string>>>({});
+  const [taxHistoryLoading, setTaxHistoryLoading] = useState(false);
+  const [taxHistoryError, setTaxHistoryError] = useState('');
   const [taxRateForm, setTaxRateForm] = useState({ name: '', percentage: '' });
   const [taxRateFormError, setTaxRateFormError] = useState('');
   const [isTaxRateFormOpen, setIsTaxRateFormOpen] = useState(false);
 
   React.useEffect(() => {
-    if (currentTaxSettings) {
-      const vatVal = currentTaxSettings.vatPercentage ?? currentTaxSettings.graTaxPercentage ?? 15.0;
-      const toFormSchedule = (schedule: TaxRatePeriodSetting[] | undefined, percentage: number, prefix: string) => {
-        if (!schedule?.length) {
-          return [{ id: `${prefix}-period-1`, percentage: String(percentage), effectiveDate: toLocalDateInput() }];
-        }
-        let nextLegacyDate = new Date(`${toLocalDateInput()}T12:00:00`);
-        return schedule.map((period) => {
-          const effectiveDate = period.effectiveDate || toLocalDateInput(nextLegacyDate);
-          const parsedEffectiveDate = new Date(`${effectiveDate}T12:00:00`);
-          nextLegacyDate = addLegacyRateDuration(parsedEffectiveDate, period.duration ?? 1, period.durationUnit ?? 'months');
-          return { id: period.id, percentage: String(period.percentage), effectiveDate };
-        }).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-      };
-      setTaxForm({
-        withholdingTaxSchedule: toFormSchedule(currentTaxSettings.withholdingTaxSchedule, currentTaxSettings.withholdingTaxPercentage ?? 7.5, 'wht'),
-        vatSchedule: toFormSchedule(currentTaxSettings.vatSchedule, vatVal, 'vat'),
-      });
-    }
-  }, [currentTaxSettings]);
+    setTaxForm((form) => ({
+      ...form,
+      withholdingTaxPercentage: String(currentTaxSettings?.withholdingTaxPercentage ?? 7.5),
+      vatPercentage: String(currentTaxSettings?.vatPercentage ?? currentTaxSettings?.graTaxPercentage ?? 15),
+    }));
+  }, [currentTaxSettings?.withholdingTaxPercentage, currentTaxSettings?.vatPercentage, currentTaxSettings?.graTaxPercentage]);
 
-  const handleSaveTaxSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const isValidSchedule = (schedule: typeof taxForm.withholdingTaxSchedule) => schedule.length > 0 && schedule.every((period) => {
-      const percentage = Number(period.percentage);
-      const parsedDate = period.effectiveDate ? new Date(`${period.effectiveDate}T00:00:00`) : null;
-      return period.percentage !== '' && Number.isFinite(percentage) && percentage >= 0 && percentage <= 100
-        && /^\d{4}-\d{2}-\d{2}$/.test(period.effectiveDate)
-        && Boolean(parsedDate && !Number.isNaN(parsedDate.getTime()) && toLocalDateInput(parsedDate) === period.effectiveDate);
-    });
-    const hasUniqueDates = (schedule: typeof taxForm.withholdingTaxSchedule) => new Set(schedule.map((period) => period.effectiveDate)).size === schedule.length;
-    if (!isValidSchedule(taxForm.withholdingTaxSchedule) || !isValidSchedule(taxForm.vatSchedule)
-      || !hasUniqueDates(taxForm.withholdingTaxSchedule) || !hasUniqueDates(taxForm.vatSchedule)) {
-      showToast('Each scheduled rate needs a valid effective date and a rate from 0 to 100%. Use a different date for each change.');
+  const getTaxAuthHeaders = async () => {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Your session has expired. Please sign in again.');
+    const token = await user.getIdToken();
+    return { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
+  };
+
+  const handleOpenTaxHistory = async (type: TaxRateType) => {
+    setTaxHistoryType(type);
+    setTaxHistory([]);
+    setTaxHistoryError('');
+    setTaxHistoryLoading(true);
+    try {
+      const headers = await getTaxAuthHeaders();
+      const response = await fetch(`/api/tax-rates/${type}/history`, { headers });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || payload.message || 'Could not load tax rate history.');
+      const historyEntries = Array.isArray(payload) ? payload : Array.isArray(payload.history) ? payload.history : [];
+      setTaxHistory(historyEntries);
+      const latest = historyEntries[0] as TaxRateHistoryEntry | undefined;
+      if (latest?.effectiveDate) setTaxEffectiveDateFallback((dates) => ({ ...dates, [type]: latest.effectiveDate }));
+    } catch (error) {
+      setTaxHistoryError(error instanceof Error ? error.message : 'Could not load tax rate history.');
+    } finally {
+      setTaxHistoryLoading(false);
+    }
+  };
+
+  const handleSaveTaxSettings = async (type: TaxRateType) => {
+    const rawRate = type === 'wht'
+      ? taxForm.withholdingTaxPercentage
+      : taxForm.vatPercentage;
+    const percentage = Number(rawRate);
+
+    if (rawRate.trim() === '' || !Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
+      showToast(`Enter a valid ${type.toUpperCase()} rate between 0 and 100%.`);
       return;
     }
-    const whtSchedule: TaxRatePeriodSetting[] = taxForm.withholdingTaxSchedule
-      .map((period) => ({ id: period.id, percentage: Number(period.percentage), effectiveDate: period.effectiveDate }))
-      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    const vatSchedule: TaxRatePeriodSetting[] = taxForm.vatSchedule
-      .map((period) => ({ id: period.id, percentage: Number(period.percentage), effectiveDate: period.effectiveDate }))
-      .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
-    const today = toLocalDateInput();
-    const wht = getScheduledTaxRate(Number(currentTaxSettings.withholdingTaxPercentage ?? 7.5), whtSchedule, today);
-    const vat = getScheduledTaxRate(Number(currentTaxSettings.vatPercentage ?? currentTaxSettings.graTaxPercentage ?? 15), vatSchedule, today);
-    const updated: TaxSettings = {
-      ...currentTaxSettings,
-      id: currentTaxSettings.id || 'default',
-      withholdingTaxPercentage: wht,
-      vatPercentage: vat,
-      graTaxPercentage: vat,
-      withholdingTaxSchedule: whtSchedule,
-      vatSchedule,
-      lastUpdated: new Date().toISOString().split('T')[0],
-    };
+
+    setTaxSaving(type);
     try {
-      await saveToDb('tax_settings', updated.id, updated);
-    } catch (err) {
-      console.error('Error saving tax settings:', err);
+      const headers = await getTaxAuthHeaders();
+      const response = await fetch(`/api/tax-rates/${type}`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ percentage, effectiveDate: type === 'wht' ? taxForm.withholdingTaxEffectiveDate : taxForm.vatEffectiveDate }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(payload.error || payload.message || `Could not save ${type.toUpperCase()} rate.`);
+      }
+
+      const updated: TaxSettings = {
+        ...currentTaxSettings,
+        id: currentTaxSettings.id || 'default',
+        ...(type === 'wht'
+          ? { withholdingTaxPercentage: percentage, withholdingTaxEffectiveDate: taxForm.withholdingTaxEffectiveDate }
+          : { vatPercentage: percentage, graTaxPercentage: percentage, vatEffectiveDate: taxForm.vatEffectiveDate }),
+        lastUpdated: payload.lastUpdated || new Date().toISOString().slice(0, 10),
+      };
+      updateTaxSettings(updated);
+      setTaxEditType(null);
+      showToast(payload.changed === false
+        ? `${type.toUpperCase()} rate is already up to date.`
+        : `${type.toUpperCase()} rate updated to ${percentage}%.`);
+
+    } catch (error) {
+      console.error(`Error saving ${type.toUpperCase()} rate:`, error);
+      showToast(error instanceof Error ? error.message : `Could not save ${type.toUpperCase()} rate. Please try again.`);
+    } finally {
+      setTaxSaving(null);
     }
-    updateTaxSettings(updated);
-    showToast(`Tax Settings updated: WHT (${wht}%), VAT (${vat}%)`);
   };
 
   const handleCreateTaxRate = async () => {
@@ -824,7 +841,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       await saveToDb('users', editingUser.id, updatedUser);
       showToast(`Updated User: ${userForm.name}`);
     } else {
-      const colors = ['bg-apple-blue', 'bg-indigo-500', 'bg-emerald-500', 'bg-blue-500', 'bg-purple-500', 'bg-rose-500'];
+      const colors = ['bg-apple-blue', 'bg-indigo-500', 'bg-emerald-500', 'bg-blue-500', 'bg-purple-500', 'bg-teal-600'];
       const randomColor = colors[Math.floor(Math.random() * colors.length)];
 
       const newUser: UserAccount = {
@@ -994,7 +1011,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ...editingCurrency,
         ...currencyForm,
         code: formattedCode,
-        lastUpdated: 'Just now',
+        lastUpdated: new Date().toISOString(),
       } as CurrencySetting;
       await saveToDb('currencies', editingCurrency.id, updated);
       showToast(`Updated Currency: ${formattedCode}`);
@@ -1007,7 +1024,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         exchangeRateToBase: 1.0,
         isBaseCurrency: false,
         status: currencyForm.status || 'Active',
-        lastUpdated: 'Just now',
+        lastUpdated: new Date().toISOString(),
       };
       await saveToDb('currencies', newCurr.id, newCurr);
       showToast(`Added New Currency: ${formattedCode}`);
@@ -1288,26 +1305,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       )}
 
       {/* Settings Header Bar */}
-      <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-8">
+      <div className="bg-white px-6 py-5 rounded-3xl border border-slate-100 shadow-sm flex flex-col xl:flex-row xl:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-3">
-            <div className="p-3 rounded-2xl bg-emerald-100 text-emerald-700">
-              <ShieldCheck className="w-7 h-7" />
-            </div>
             <h2 className="text-2xl font-normal text-slate-900 tracking-tight">System Configuration</h2>
           </div>
           <p className="text-sm text-slate-500 max-w-lg">
             Manage your brokerage configuration, underwriting guidelines, and workspace authorization.
           </p>
-          <button
-            onClick={() => generateUserGuide()}
-            className="flex items-center gap-2 px-4 py-2 bg-teal-50 hover:bg-teal-100 text-teal-700 text-helper font-normal rounded-xl transition-all border border-teal-300/50 mt-4 group"
-          >
-            <FileDown className="w-4 h-4 group-hover:scale-110 transition-transform" />
-            Download User Guideline PDF
-          </button>
         </div>
-
+        <button
+          onClick={() => generateUserGuide()}
+          className="inline-flex shrink-0 items-center gap-2 self-start xl:self-center rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2 text-sm font-medium text-teal-800 shadow-sm transition-colors hover:bg-teal-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 group"
+        >
+          <FileDown className="w-4 h-4 transition-transform group-hover:scale-110" />
+          Download User Guideline PDF
+        </button>
       </div>
 
       {/* -------------------------------------------------------------------------------- */}
@@ -1317,8 +1330,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
           {/* Controls Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-6">
-            <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search insurance companies..." variant="bare" className="w-full flex-1">
-              <div className="w-full sm:w-60">
+            <SettingsControlsBar value={searchTerm} onChange={setSearchTerm} placeholder="Search insurance companies..." className="w-full flex-1 max-w-[60%]">
+              <div className="ml-4 w-full sm:w-60">
                 <Combobox
                   options={[
                     { value: 'all', label: 'All Statuses' },
@@ -1330,15 +1343,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="!h-[42px]"
                 />
               </div>
-              <button
+            </SettingsControlsBar>
+            <button
                 type="button"
                 onClick={() => handleOpenCompanyModal()}
-                className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                className={`${SETTINGS_ACTION_BUTTON_CLASS} ml-auto`}
               >
                 <Plus className="w-5 h-5" />
                 <span>Add Company</span>
               </button>
-            </SearchFilterCard>
           </div>
 
           {/* List View of Insurance Companies */}
@@ -1349,7 +1362,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <TableRow className="bg-black/[0.02] border-b border-black/[0.05]">
                     <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest">Insurer Company</TableHeader>
                     <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest hidden md:table-cell">Rating</TableHeader>
-                    <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest hidden sm:table-cell">Contact & Phone</TableHeader>
+                    <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest hidden sm:table-cell">Contact</TableHeader>
+                    <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest hidden sm:table-cell">Phone</TableHeader>
                     <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest">Status</TableHeader>
                     <TableHeader className="py-4 px-6 text-micro font-normal text-black/40 uppercase tracking-widest text-right">Actions</TableHeader>
                   </TableRow>
@@ -1364,9 +1378,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     >
                       <TableCell className="py-4 px-6">
                         <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-2xl bg-black/[0.02] border border-black/[0.04] flex items-center justify-center text-slate-600 group-hover:scale-105 transition-transform">
-                            <Building2 className="w-5 h-5" />
-                          </div>
                           <div className="min-w-0">
                             <h4 className="font-normal text-apple-dark text-body">{comp.name}</h4>
                             <span className="text-micro text-black/40 uppercase tracking-wider block mt-0.5">
@@ -1381,15 +1392,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </span>
                       </TableCell>
                       <TableCell className="py-4 px-6 hidden sm:table-cell">
-                        <div className="space-y-0.5 text-helper text-black/50">
-                          <div className="flex items-center gap-1.5">
-                            <Mail className="w-3.5 h-3.5 text-black/25" />
-                            <span>{comp.contactEmail}</span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <Phone className="w-3.5 h-3.5 text-black/25" />
-                            <span>{comp.phone}</span>
-                          </div>
+                        <div className="flex items-center gap-1.5 text-helper text-black/50">
+                          <Mail className="w-3.5 h-3.5 shrink-0 text-black/25" />
+                          <span>{comp.contactEmail}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="py-4 px-6 hidden sm:table-cell">
+                        <div className="flex items-center gap-1.5 text-helper text-black/50">
+                          <Phone className="w-3.5 h-3.5 shrink-0 text-black/25" />
+                          <span>{comp.phone}</span>
                         </div>
                       </TableCell>
                       <TableCell className="py-4 px-6">
@@ -1467,7 +1478,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {riskSubTab === 'categories' && (
             <div className="space-y-6">
               {/* Controls Bar for Categories */}
-              <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search risk categories..." variant="bare" className="w-full flex-1">
+              <div className="flex w-full items-center justify-between gap-4">
+              <SettingsControlsBar value={searchTerm} onChange={setSearchTerm} placeholder="Search risk categories..." className="w-full flex-none max-w-[60%]">
                 <div className="w-full sm:w-60">
                   <FilterDropdown
                     options={[
@@ -1481,15 +1493,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="!h-[42px]"
                   />
                 </div>
-                <button
+                
+              </SettingsControlsBar>
+              <button
                   type="button"
                   onClick={() => handleOpenCategoryModal()}
-                  className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                  className={`${SETTINGS_ACTION_BUTTON_CLASS} shrink-0`}
                 >
                   <Plus className="w-5 h-5" />
                   <span>Create Category</span>
                 </button>
-              </SearchFilterCard>
+              </div>
 
               {/* Grid View of Risk Categories */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -1599,46 +1613,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {/* SUBTAB 2: RISK TYPES */}
           {riskSubTab === 'types' && (
-            <div className="space-y-6">
-              {/* Controls Bar for Risk Types */}
-              <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search risk types..." variant="bare" className="w-full">
-                <div className="flex items-center gap-3 w-full sm:w-auto">
-                  <div className="w-48">
-                    <FilterDropdown
-                      options={[
-                        { value: 'all', label: 'All Categories' },
-                        ...allCategoryOptions.map((cat) => ({ value: cat, label: cat }))
-                      ]}
-                      value={categoryFilter}
-                      onChange={(val) => setCategoryFilter(val)}
-                      storageKey="smartbroker.settings.risk-types.category"
-                      className="!h-[42px]"
-                    />
-                  </div>
+            <>
+              <div className="flex w-full items-center justify-between gap-4">
+                <SettingsControlsBar
+                  value={searchTerm}
+                  onChange={setSearchTerm}
+                  placeholder="Search risk types..."
+                  className="w-full max-w-[60%] flex-none"
+                >
+                  <div className="flex w-full items-center gap-3 sm:w-auto">
+                    <div className="w-48">
+                      <FilterDropdown
+                        options={[
+                          { value: 'all', label: 'All Categories' },
+                          ...allCategoryOptions.map((cat) => ({
+                            value: cat,
+                            label: cat
+                          }))
+                        ]}
+                        value={categoryFilter}
+                        onChange={(val) => setCategoryFilter(val)}
+                        storageKey="smartbroker.settings.risk-types.category"
+                        className="!h-[42px]"
+                      />
+                    </div>
 
-                  <div className="w-44">
-                    <FilterDropdown
-                      options={[
-                        { value: 'all', label: 'All Statuses' },
-                        { value: 'Active', label: 'Active' },
-                        { value: 'Inactive', label: 'Inactive' }
-                      ]}
-                      value={statusFilter}
-                      onChange={(val) => setStatusFilter(val as any)}
-                      storageKey="smartbroker.settings.risk-types.status"
-                      className="!h-[42px]"
-                    />
+                    <div className="w-44">
+                      <FilterDropdown
+                        options={[
+                          { value: 'all', label: 'All Statuses' },
+                          { value: 'Active', label: 'Active' },
+                          { value: 'Inactive', label: 'Inactive' }
+                        ]}
+                        value={statusFilter}
+                        onChange={(val) => setStatusFilter(val as any)}
+                        storageKey="smartbroker.settings.risk-types.status"
+                        className="!h-[42px]"
+                      />
+                    </div>
                   </div>
-                </div>
+                </SettingsControlsBar>
+
                 <button
                   type="button"
                   onClick={() => handleOpenRiskModal()}
-                  className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                  className={`${SETTINGS_ACTION_BUTTON_CLASS} shrink-0`}
                 >
                   <Plus className="w-5 h-5" />
                   <span>Add Risk Type</span>
                 </button>
-              </SearchFilterCard>
+              </div>
 
               {/* Grid View of Risk Types */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -1706,7 +1730,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <div className="mt-8 pt-4 border-t border-black/[0.03] flex items-center justify-end gap-3">
                       <button
                         onClick={() => handleOpenRiskModal(risk)}
-                        className="apple-button-secondary !h-9 !px-4 !text-micro font-normal uppercase tracking-widest flex items-center gap-2"
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 text-xs font-semibold uppercase tracking-widest text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                         Edit Profile
@@ -1733,7 +1757,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </p>
                 </div>
               )}
-            </div>
+            </>
           )}
         </div>
       )}
@@ -1765,47 +1789,54 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           {/* ----------------- USER ACCOUNTS SUB-VIEW ----------------- */}
           {userSubTab === 'accounts' && (
             <div className="space-y-6">
-              {/* Search & Filter Controls */}
-              <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search team members..." variant="bare" className="w-full">
-                <div className="flex items-center gap-3 w-full md:w-auto">
-                  <div className="w-44">
-                    <FilterDropdown
-                      options={[
-                        { value: 'all', label: 'All Roles' },
-                        ...roles.map((r) => ({ value: r.id, label: r.name }))
-                      ]}
-                      value={roleFilter}
-                      onChange={(val) => setRoleFilter(val)}
-                      storageKey="smartbroker.settings.team.role"
-                      className="!h-[42px]"
-                    />
-                  </div>
+  {/* Search & Filter Controls */}
+  <div className="flex w-full items-center justify-between gap-4">
+    <SettingsControlsBar
+      value={searchTerm}
+      onChange={setSearchTerm}
+      placeholder="Search team members..."
+      className="w-full max-w-[80%] flex-none"
+    >
+      <div className="flex w-full items-center gap-3 md:w-auto">
+        <div className="w-44">
+          <FilterDropdown
+            options={[
+              { value: 'all', label: 'All Roles' },
+              ...roles.map((r) => ({ value: r.id, label: r.name }))
+            ]}
+            value={roleFilter}
+            onChange={(val) => setRoleFilter(val)}
+            storageKey="smartbroker.settings.team.role"
+            className="!h-[42px]"
+          />
+        </div>
 
-                  <div className="w-44">
-                    <FilterDropdown
-                      options={[
-                        { value: 'all', label: 'All Statuses' },
-                        { value: 'Active', label: 'Active' },
-                        { value: 'Pending Invite', label: 'Invited' },
-                        { value: 'Suspended', label: 'Suspended' }
-                      ]}
-                      value={statusFilter}
-                      onChange={(val) => setStatusFilter(val as any)}
-                      storageKey="smartbroker.settings.team.status"
-                      className="!h-[42px]"
-                    />
-                  </div>
-                </div>
+        <div className="w-44">
+          <FilterDropdown
+            options={[
+              { value: 'all', label: 'All Statuses' },
+              { value: 'Active', label: 'Active' },
+              { value: 'Pending Invite', label: 'Invited' },
+              { value: 'Suspended', label: 'Suspended' }
+            ]}
+            value={statusFilter}
+            onChange={(val) => setStatusFilter(val as any)}
+            storageKey="smartbroker.settings.team.status"
+            className="!h-[42px]"
+          />
+        </div>
+      </div>
+     </SettingsControlsBar>
+
                 <button
                   type="button"
                   onClick={() => handleOpenUserModal()}
-                  className="apple-button-primary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                  className={`${SETTINGS_ACTION_BUTTON_CLASS} shrink-0`}
                 >
                   <UserPlus className="w-4 h-4" />
-                  Invite Team Member
+                  <span>Invite Team Member</span>
                 </button>
-              </SearchFilterCard>
-
+  </div>
               {/* Users Table */}
               <div className="apple-card overflow-hidden">
                 <div className="overflow-x-auto">
@@ -1834,7 +1865,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                               <div className="flex items-center gap-4">
                                 <div
                                   className={`w-10 h-10 rounded-2xl flex items-center justify-center font-normal text-white text-xs shadow-sm ring-4 ring-white ${
-                                    usr.avatarColor || 'bg-apple-blue'
+                                    /(teal)/i.test(usr.avatarColor || '')
+                                      ? 'bg-teal-600'
+                                      : usr.avatarColor || 'bg-apple-blue'
                                   }`}
                                 >
                                   {usr.name
@@ -1989,7 +2022,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6">
           {/* Controls Bar for Currencies */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search currencies by code, name, or symbol..." variant="bare" className="w-full flex-1">
+            <SettingsControlsBar value={searchTerm} onChange={setSearchTerm} placeholder="Search currencies by code, name, or symbol..." className="w-full flex-1 max-w-[60%]">
               <div className="w-48">
                 <Combobox
                   options={[
@@ -2002,15 +2035,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="!h-[42px]"
                 />
               </div>
-              <button
+              
+            </SettingsControlsBar>
+            <button
                 type="button"
                 onClick={() => handleOpenCurrencyModal()}
-                className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                className={SETTINGS_ACTION_BUTTON_CLASS}
               >
                 <Plus className="w-5 h-5" />
                 <span>Add Currency</span>
               </button>
-            </SearchFilterCard>
           </div>
 
           {/* Currencies Grid */}
@@ -2049,7 +2083,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
                   <div className="bg-black/[0.02] p-3.5 rounded-xl border border-black/[0.05] flex items-center justify-between text-xs mb-4">
                     <span className="text-black/40 font-medium">Status: <strong className={curr.status === 'Active' ? 'text-emerald-600' : 'text-black/40'}>{curr.status}</strong></span>
-                    <span className="font-mono text-micro text-black/30">Updated: {curr.lastUpdated}</span>
+                    <span className="font-mono text-micro text-black/30">Updated: {curr.lastUpdated && curr.lastUpdated !== 'Just now' ? new Date(curr.lastUpdated).toLocaleDateString() : 'Date unavailable'}</span>
                   </div>
                 </div>
 
@@ -2100,7 +2134,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="space-y-6">
           {/* Controls Bar for Branches */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-            <SearchFilterCard value={searchTerm} onChange={setSearchTerm} placeholder="Search branches by name, location, or manager..." variant="bare" className="w-full flex-1">
+            <SettingsControlsBar value={searchTerm} onChange={setSearchTerm} placeholder="Search branches by name, location, or manager..." className="w-full flex-1 max-w-[60%]">
               <div className="w-48">
                 <Combobox
                   options={[
@@ -2113,15 +2147,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className="!h-[42px]"
                 />
               </div>
-              <button
+              
+            </SettingsControlsBar>
+            <button
                 type="button"
                 onClick={() => handleOpenBranchModal()}
-                className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
+                className={SETTINGS_ACTION_BUTTON_CLASS}
               >
                 <Plus className="w-5 h-5" />
                 <span>Add New Branch</span>
               </button>
-            </SearchFilterCard>
           </div>
 
           {/* Branches Grid */}
@@ -2140,7 +2175,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <Building2 className="w-6 h-6" />
                       </div>
                       <div>
-                        <h3 className="font-normal text-apple-dark text-lg group-hover:text-apple-blue transition-colors">
+                        <h3 className="font-bold text-apple-dark text-lg group-hover:text-apple-blue transition-colors">
                           {br.name}
                         </h3>
                         <span className="text-micro font-normal text-black/30 uppercase tracking-widest">
@@ -2289,25 +2324,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </form>
           )}
 
-          <SearchFilterCard
-            value={claimStatusSearch}
-            onChange={setClaimStatusSearch}
-            placeholder="Search claim statuses..."
-            ariaLabel="Search claim statuses"
-            variant="bare"
-            className="w-full"
-          >
-            {!isClaimStatusFormOpen && (
-              <button
-                type="button"
-                onClick={() => openClaimStatusForm()}
-                className="apple-button-secondary !h-11 !px-6 flex items-center gap-2 whitespace-nowrap"
-              >
-                <Plus className="h-4 w-4" />
-                Add Claim Status
-              </button>
-            )}
-          </SearchFilterCard>
+          <div className="flex w-full items-center justify-between gap-4">
+         <SettingsControlsBar
+          value={claimStatusSearch}
+          onChange={setClaimStatusSearch}
+          placeholder="Search claim statuses..."
+          ariaLabel="Search claim statuses"
+          className="w-full max-w-[40%] flex-none"
+          />
+
+         {!isClaimStatusFormOpen && (
+         <button
+         type="button"
+         onClick={() => openClaimStatusForm()}
+         className={`${SETTINGS_ACTION_BUTTON_CLASS} shrink-0`}
+         >
+      <Plus className="h-4 w-4" />
+      <span>Add Claim Status</span>
+    </button>
+  )}
+</div>
 
           <div className="apple-card overflow-hidden">
             <div className="overflow-x-auto">
@@ -2360,9 +2396,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="bg-white p-8 rounded-[32px] border border-slate-100 shadow-sm space-y-8">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-6 border-b border-slate-100">
               <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-normal">
-                  <Percent className="w-6 h-6" />
-                </div>
                 <div>
                   <h3 className="text-xl font-normal text-slate-900 tracking-tight">Tax & Statutory Rates</h3>
                   <p className="text-xs font-normal text-slate-500 mt-1">
@@ -2371,20 +2404,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </div>
               
-              {currentTaxSettings.lastUpdated && (
-                <div className="flex items-center gap-2 text-xs text-slate-400 font-normal bg-slate-50 px-4 py-2 rounded-2xl border border-slate-100 self-start md:self-auto">
-                  <Clock className="w-4 h-4 text-slate-400" />
-                  <span>Last Updated: <strong className="text-slate-700">{currentTaxSettings.lastUpdated}</strong></span>
-                </div>
-              )}
+              
             </div>
 
-            <form onSubmit={handleSaveTaxSettings} className="space-y-8">
+            <div className="space-y-8">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
                 
                 {/* Withholding Tax Card */}
                 <div className="bg-slate-50/70 p-6 rounded-3xl border border-slate-200/80 space-y-5 hover:border-indigo-300 transition-all">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-2xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-normal">
                         <Percent className="w-5 h-5" />
@@ -2394,40 +2422,26 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <span className="text-helper font-normal text-slate-500">Statutory Commission Deduction</span>
                       </div>
                     </div>
-                    <span className="px-3 py-1 bg-indigo-100 text-indigo-700 text-xs font-normal rounded-full font-mono">
-                      {taxForm.withholdingTaxSchedule[0]?.percentage || '0'}%
+                    <span className="px-3 py-1 bg-indigo-100 text-indigo-700 text-xs font-bold rounded-full font-mono">
+                      {currentTaxSettings.withholdingTaxPercentage ?? 7.5}%
                     </span>
                   </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                    Configure the percentage of Withholding Tax (WHT) deducted at source on brokerage earnings and agency payouts.
-                  </p>
-                  <p className="text-xs text-slate-500">Each rate takes effect on its start date and stays active until the next scheduled change.</p>
-
-                  <div className="space-y-3 pt-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-helper font-medium uppercase tracking-widest text-slate-500">Scheduled rate changes</p>
-                      <button type="button" onClick={() => setTaxForm((form) => ({ ...form, withholdingTaxSchedule: [...form.withholdingTaxSchedule, { id: `wht-period-${Date.now()}`, percentage: '', effectiveDate: '' }] }))} className="text-xs font-semibold text-teal-700 hover:text-teal-800">Add scheduled rate</button>
-                    </div>
-                    {taxForm.withholdingTaxSchedule.map((period, index) => (
-                      <div key={period.id} className="grid grid-cols-2 items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto]">
-                        <div>
-                          <label htmlFor={`${period.id}-rate`} className="mb-1 block text-xs font-medium text-slate-600">Rate (%)</label>
-                          <input id={`${period.id}-rate`} type="number" min="0" max="100" step="0.01" value={period.percentage} onChange={(e) => setTaxForm((form) => ({ ...form, withholdingTaxSchedule: form.withholdingTaxSchedule.map((item, itemIndex) => itemIndex === index ? { ...item, percentage: e.target.value } : item) }))} placeholder="e.g. 7.5" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none" />
-                        </div>
-                        <div>
-                          <label htmlFor={`${period.id}-effective-date`} className="mb-1 block text-xs font-medium text-slate-600">Effective from</label>
-                          <input id={`${period.id}-effective-date`} type="date" value={period.effectiveDate} onChange={(e) => setTaxForm((form) => ({ ...form, withholdingTaxSchedule: form.withholdingTaxSchedule.map((item, itemIndex) => itemIndex === index ? { ...item, effectiveDate: e.target.value } : item) }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none" />
-                        </div>
-                        <button type="button" disabled={taxForm.withholdingTaxSchedule.length === 1} onClick={() => setTaxForm((form) => ({ ...form, withholdingTaxSchedule: form.withholdingTaxSchedule.filter((_, itemIndex) => itemIndex !== index) }))} aria-label={`Remove WHT rate change ${index + 1}`} className="col-span-2 rounded-lg px-3 py-2 text-xs font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-1">Remove</button>
-                      </div>
-                    ))}
+                  <div className="flex items-center justify-between gap-2 -mt-2">
+                    <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                      Configure the percentage of Withholding Tax (WHT) deducted at source on brokerage earnings and agency payouts.
+                    </p>
+                    <span className="shrink-0 text-[10px] font-medium text-slate-400">Effective {currentTaxSettings.withholdingTaxEffectiveDate || taxEffectiveDateFallback.wht || currentTaxSettings.lastUpdated?.slice(0, 10) || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                    <button type="button" onClick={() => void handleOpenTaxHistory('wht')} className="text-sm font-semibold text-teal-700 hover:text-teal-800">View WHT History</button>
+                    <button type="button" onClick={() => { setTaxForm((form) => ({ ...form, withholdingTaxPercentage: String(currentTaxSettings.withholdingTaxPercentage ?? 7.5), withholdingTaxEffectiveDate: currentTaxSettings.withholdingTaxEffectiveDate?.slice(0, 10) || new Date().toISOString().slice(0, 10) })); setTaxEditType('wht'); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800"><span>Update</span>
+                    </button>
                   </div>
                 </div>
 
                 {/* VAT Card */}
                 <div className="bg-slate-50/70 p-6 rounded-3xl border border-slate-200/80 space-y-5 hover:border-emerald-300 transition-all">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-normal">
                         <Coins className="w-5 h-5" />
@@ -2437,54 +2451,120 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <span className="text-helper font-normal text-slate-500">Statutory Value Added Tax</span>
                       </div>
                     </div>
-                    <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-xs font-normal rounded-full font-mono">
-                      {taxForm.vatSchedule[0]?.percentage || '0'}%
+                    <span className="px-3 py-1 bg-emerald-100 text-emerald-700 text-xs font-bold rounded-full font-mono">
+                      {currentTaxSettings.vatPercentage ?? currentTaxSettings.graTaxPercentage ?? 15}%
                     </span>
                   </div>
-
-                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
-                    Configure the standard Value Added Tax (VAT) percentage applied across statutory policy premium calculations.
-                  </p>
-                  <p className="text-xs text-slate-500">Each rate takes effect on its start date and stays active until the next scheduled change.</p>
-
-                  <div className="space-y-3 pt-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-helper font-medium uppercase tracking-widest text-slate-500">Scheduled rate changes</p>
-                      <button type="button" onClick={() => setTaxForm((form) => ({ ...form, vatSchedule: [...form.vatSchedule, { id: `vat-period-${Date.now()}`, percentage: '', effectiveDate: '' }] }))} className="text-xs font-semibold text-teal-700 hover:text-teal-800">Add scheduled rate</button>
-                    </div>
-                    {taxForm.vatSchedule.map((period, index) => (
-                      <div key={period.id} className="grid grid-cols-2 items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[1fr_1fr_auto]">
-                        <div>
-                          <label htmlFor={`${period.id}-rate`} className="mb-1 block text-xs font-medium text-slate-600">Rate (%)</label>
-                          <input id={`${period.id}-rate`} type="number" min="0" max="100" step="0.01" value={period.percentage} onChange={(e) => setTaxForm((form) => ({ ...form, vatSchedule: form.vatSchedule.map((item, itemIndex) => itemIndex === index ? { ...item, percentage: e.target.value } : item) }))} placeholder="e.g. 15" className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none" />
-                        </div>
-                        <div>
-                          <label htmlFor={`${period.id}-effective-date`} className="mb-1 block text-xs font-medium text-slate-600">Effective from</label>
-                          <input id={`${period.id}-effective-date`} type="date" value={period.effectiveDate} onChange={(e) => setTaxForm((form) => ({ ...form, vatSchedule: form.vatSchedule.map((item, itemIndex) => itemIndex === index ? { ...item, effectiveDate: e.target.value } : item) }))} className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:border-teal-700 focus:outline-none" />
-                        </div>
-                        <button type="button" disabled={taxForm.vatSchedule.length === 1} onClick={() => setTaxForm((form) => ({ ...form, vatSchedule: form.vatSchedule.filter((_, itemIndex) => itemIndex !== index) }))} aria-label={`Remove VAT rate change ${index + 1}`} className="col-span-2 rounded-lg px-3 py-2 text-xs font-medium text-teal-700 hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-1">Remove</button>
-                      </div>
-                    ))}
+                  <div className="flex items-center justify-between gap-2 -mt-2">
+                    <p className="text-xs text-slate-600 leading-relaxed font-medium">
+                      Configure the standard Value Added Tax (VAT) percentage applied across statutory policy premium calculations.
+                    </p>
+                    <span className="shrink-0 text-[10px] font-medium text-slate-400">Effective {currentTaxSettings.vatEffectiveDate || taxEffectiveDateFallback.vat || currentTaxSettings.lastUpdated?.slice(0, 10) || '—'}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+                    <button type="button" onClick={() => void handleOpenTaxHistory('vat')} className="text-sm font-semibold text-teal-700 hover:text-teal-800">View VAT History</button>
+                    <button type="button" onClick={() => { setTaxForm((form) => ({ ...form, vatPercentage: String(currentTaxSettings.vatPercentage ?? currentTaxSettings.graTaxPercentage ?? 15), vatEffectiveDate: currentTaxSettings.vatEffectiveDate?.slice(0, 10) || new Date().toISOString().slice(0, 10) })); setTaxEditType('vat'); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800"><span>Update</span>
+                    </button>
                   </div>
                 </div>
               </div>
 
-              {/* Submit Button */}
-              <div className="flex items-center justify-end pt-4 border-t border-slate-100">
-                <button
-                  type="submit"
-                  className="px-8 py-4 bg-teal-700 hover:bg-teal-700 text-white font-normal rounded-full shadow-lg shadow-teal-900/20 text-xs uppercase tracking-wider transition-all flex items-center gap-2.5 cursor-pointer active:scale-95"
-                >
-                  <CheckCircle2 className="w-5 h-5" />
-                  <span>Save Tax Settings</span>
-                </button>
-              </div>
-            </form>
+            </div>
 
             
           </div>
         </div>
       )}
+
+      <AnimatePresence>
+        {taxEditType && (
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !taxSaving) setTaxEditType(null); }}>
+            <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 12, scale: 0.98 }} role="dialog" aria-modal="true" aria-labelledby="tax-edit-title" className="w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+              <h3 id="tax-edit-title" className="text-lg font-semibold text-slate-900">Update {taxEditType === 'wht' ? 'Withholding Tax (WHT)' : 'VAT'}</h3>
+              <p className="mt-1 text-sm text-slate-500">Enter the new rate and when it takes effect.</p>
+              <div className="mt-5 space-y-4">
+                <div><label htmlFor="tax-edit-rate" className="mb-1.5 block text-xs font-medium text-slate-600">Rate (%)</label><input id="tax-edit-rate" type="number" min="0" max="100" step="0.01" value={taxEditType === 'wht' ? taxForm.withholdingTaxPercentage : taxForm.vatPercentage} onChange={(event) => setTaxForm((form) => taxEditType === 'wht' ? { ...form, withholdingTaxPercentage: event.target.value } : { ...form, vatPercentage: event.target.value })} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-teal-700 focus:outline-none" /></div>
+                <div><label htmlFor="tax-edit-date" className="mb-1.5 block text-xs font-medium text-slate-600">Effective date</label><input id="tax-edit-date" type="date" value={taxEditType === 'wht' ? taxForm.withholdingTaxEffectiveDate : taxForm.vatEffectiveDate} onChange={(event) => setTaxForm((form) => taxEditType === 'wht' ? { ...form, withholdingTaxEffectiveDate: event.target.value } : { ...form, vatEffectiveDate: event.target.value })} className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm focus:border-teal-700 focus:outline-none" /></div>
+              </div>
+              <div className="mt-6 flex justify-end gap-3"><button type="button" onClick={() => setTaxEditType(null)} disabled={taxSaving !== null} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Cancel</button><button type="button" onClick={() => void handleSaveTaxSettings(taxEditType)} disabled={taxSaving !== null} className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60">{taxSaving === taxEditType && <Loader2 className="h-4 w-4 animate-spin" />}{taxSaving === taxEditType ? 'Saving...' : 'Save rate'}</button></div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Tax rate history modal */}
+      <AnimatePresence>
+        {taxHistoryType && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[90] flex items-stretch justify-end bg-slate-950/50 backdrop-blur-sm"
+            onMouseDown={(event) => { if (event.target === event.currentTarget) setTaxHistoryType(null); }}
+          >
+            <motion.div
+              initial={{ opacity: 0, x: 24 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 24 }}
+              transition={{ duration: 0.2 }}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tax-history-title"
+              className="flex h-full w-full max-w-5xl flex-col overflow-hidden bg-white shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+                <div>
+                  <h3 id="tax-history-title" className="text-lg font-semibold text-slate-900">
+                    {taxHistoryType === 'wht' ? 'Withholding Tax (WHT) History' : 'VAT History'}
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-500">Previous rates are retained for reference. Dates and user details are recorded by the server.</p>
+                </div>
+                <button type="button" onClick={() => setTaxHistoryType(null)} aria-label="Close tax history" className="rounded-full p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800">
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto p-6">
+                {taxHistoryLoading ? (
+                  <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500"><Loader2 className="h-5 w-5 animate-spin" /> Loading history…</div>
+                ) : taxHistoryError ? (
+                  <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{taxHistoryError}</div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-slate-200">
+                    <table className="w-full min-w-[760px] text-left text-sm">
+                      <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Rate</th>
+                          <th className="px-4 py-3 font-semibold">Effective Date</th>
+                          <th className="px-4 py-3 font-semibold">Changed By</th>
+                          <th className="px-4 py-3 font-semibold">Changed At</th>
+                          <th className="px-4 py-3 font-semibold">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {taxHistory.map((entry) => (
+                          <tr key={entry.id} className="hover:bg-slate-50/70">
+                            <td className="whitespace-nowrap px-4 py-3 font-semibold text-slate-900">{Number(entry.percentage).toLocaleString(undefined, { maximumFractionDigits: 2 })}%</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-slate-700">{entry.effectiveDate ? new Date(entry.effectiveDate).toLocaleDateString() : '—'}</td>
+                            <td className="px-4 py-3 text-slate-700">{entry.changedBy || '—'}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-slate-700">{entry.changedAt ? new Date(entry.changedAt).toLocaleString() : '—'}</td>
+                            <td className="px-4 py-3"><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${entry.status === 'Active' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{entry.status}</span></td>
+                          </tr>
+                        ))}
+                        {taxHistory.length === 0 && (
+                          <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-slate-500">No history has been recorded for this tax rate yet.</td></tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <div className="flex justify-end border-t border-slate-100 px-6 py-4">
+                <button type="button" onClick={() => setTaxHistoryType(null)} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50">Close</button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* -------------------------------------------------------------------------------- */}
       {/* MODAL 1: ADD / EDIT INSURANCE COMPANY */}
@@ -2600,7 +2680,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-full transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingCompany ? 'Save Changes' : 'Add Insurance Company'}
                 </button>
@@ -2704,7 +2784,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-full transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingRisk ? 'Save Changes' : 'Add Risk Type'}
                 </button>
@@ -2841,7 +2921,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-full transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingCategory ? 'Save Changes' : 'Create Category'}
                 </button>
@@ -3043,9 +3123,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <h4 className="text-body font-normal text-indigo-900">Email Invitation Note</h4>
                         <p className="text-support leading-relaxed text-indigo-700/70 font-medium">
                           Invited members will receive a password reset link. 
-                          If they don't receive it, please verify that <strong>Email/Password</strong> and <strong>Password Reset</strong> templates are active in your 
-                          <a href={`https://console.firebase.google.com/project/gen-lang-client-0174611961/authentication/providers`} target="_blank" rel="noreferrer" className="underline hover:text-indigo-900 mx-1">
-                            Firebase Console
+                          If they don't receive it, please verify that the email provider and invitation template are active in your 
+                          <a href="https://supabase.com/dashboard/project/_/auth/templates" target="_blank" rel="noreferrer" className="underline hover:text-indigo-900 mx-1">
+                            Supabase Dashboard
                           </a> 
                           and check the spam folder.
                         </p>
@@ -3070,7 +3150,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 type="submit"
                 form="user-form"
                 disabled={isInviteLoading}
-                className="px-10 py-4 bg-teal-700 hover:bg-teal-800 text-white text-body font-normal rounded-2xl transition-all shadow-xl shadow-teal-900/20 active:scale-95 flex items-center gap-3 group disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex items-center justify-center gap-3 rounded-xl bg-teal-700 px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 group"
               >
                 <div className="w-6 h-6 rounded-lg bg-white/10 flex items-center justify-center group-hover:scale-110 transition-transform">
                   {isInviteLoading ? (
@@ -3220,7 +3300,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-xl transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingRole ? 'Update Profile' : 'Create Role'}
                 </button>
@@ -3322,7 +3402,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-full transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingCurrency ? 'Save Changes' : 'Add Currency'}
                 </button>
@@ -3466,7 +3546,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2.5 bg-teal-700 hover:bg-teal-700/90 text-white text-xs font-normal rounded-full transition-all shadow-lg shadow-teal-900/20 active:scale-95 cursor-pointer"
+                  className="rounded-xl bg-teal-700 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2"
                 >
                   {editingBranch ? 'Save Changes' : 'Register Branch'}
                 </button>

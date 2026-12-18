@@ -2,16 +2,17 @@ import { randomUUID } from 'crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { DATABASE_COLLECTIONS, DATABASE_IMPORT_BATCH_SIZE } from '../recordCollections';
-import { createFirebaseAuthMiddleware } from './auth';
-import type { AuthenticatedRequest, FirebaseIdentity, VerifyFirebaseIdToken } from './auth';
+import { createSupabaseAuthMiddleware } from './auth';
+import type { AuthenticatedRequest, AuthIdentity, VerifyAccessToken } from './auth';
 import { validateClaimEntry, validatePolicyEntry } from '../utils/workflowValidation';
 import { getCollectedPremium } from '../utils/policyFinancials';
 import { INITIAL_ROLES } from '../mockData';
-type RecordDatabase = Pick<PrismaClient, 'appRecord'>;
+type RecordDatabase = PrismaClient;
 
 interface RecordRouterDependencies {
   prisma: RecordDatabase;
-  verifyIdToken: VerifyFirebaseIdToken;
+  verifyAccessToken?: VerifyAccessToken;
+  verifyIdToken?: VerifyAccessToken;
 }
 
 const allowedCollections = new Set<string>(DATABASE_COLLECTIONS);
@@ -49,13 +50,13 @@ const permissionForCollection = (collection: string, action: 'read' | 'create' |
   return feature ? `${action}_${feature}` : null;
 };
 
-export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDependencies) {
+export function createRecordRouter({ prisma, verifyAccessToken, verifyIdToken }: RecordRouterDependencies) {
   const router = Router();
 
-  const requireFirebaseAuth = createFirebaseAuthMiddleware(verifyIdToken);
+  const requireAuth = createSupabaseAuthMiddleware(verifyAccessToken || verifyIdToken || (async () => { throw new Error('Token verification is not configured.'); }));
 
   const requireActiveAppAccount = async (req: Request, res: Response, next: NextFunction) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+    const identity = (req as AuthenticatedRequest).authUser;
     if (!identity) return res.status(401).json({ error: 'Authentication is required.' });
     try {
       const [userRecords, roleRecords] = await Promise.all([
@@ -101,7 +102,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
         ? userData.customPermissions.filter((permission): permission is string => typeof permission === 'string')
         : [];
 
-      // A successful Firebase session proves the invitee controls this email. Their
+      // A successful Supabase session proves the invitee controls this email. Their
       // first authenticated app request completes acceptance and activates the account.
       if (userData.status === 'Pending Invite') {
         await prisma.appRecord.update({
@@ -139,7 +140,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     return requirePermission(permission)(req, res, next);
   };
 
-  const recordAudit = async (identity: FirebaseIdentity | undefined, module: string, resourceId: string, action: string, status: 'Success' | 'Failed') => {
+  const recordAudit = async (identity: AuthIdentity | undefined, module: string, resourceId: string, action: string, status: 'Success' | 'Failed') => {
     if (!identity || module === 'Audit Trail' || module === 'Team' || /role assignment|user roles assigned|role members assigned/i.test(action)) return;
     try {
       const accessRecords = await prisma.appRecord.findMany({ where: { collection: { in: ['users', 'roles'] } } });
@@ -160,7 +161,279 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   };
 
-  router.patch('/api/profile', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
+  /**
+   * TAX RATE HISTORY
+   *
+   * History is stored separately from the system audit trail.
+   * The server controls the effective date, changed-at timestamp,
+   * and identity of the person making the change.
+   */
+
+  const taxRateTypes = ['wht', 'vat'] as const;
+  type TaxRateType = (typeof taxRateTypes)[number];
+
+  const getTaxRateField = (type: TaxRateType) =>
+    type === 'wht' ? 'withholdingTaxPercentage' : 'vatPercentage';
+
+  const isTaxRateType = (value: string): value is TaxRateType =>
+    taxRateTypes.includes(value as TaxRateType);
+
+  // Retrieve WHT or VAT history.
+  router.get(
+    '/api/tax-rates/:type/history',
+    requireAuth,
+    requireActiveAppAccount,
+    requirePermission('read_settings'),
+    async (req, res) => {
+      const type = req.params.type;
+
+      if (!isTaxRateType(type)) {
+        return res.status(400).json({ error: 'Invalid tax rate type.' });
+      }
+
+      try {
+        const records = await prisma.appRecord.findMany({
+          where: { collection: 'tax_rate_history' },
+          orderBy: { createdAt: 'desc' },
+        });
+
+        const entries = records
+          .filter((record) => isRecordData(record.data))
+          .map((record) => ({
+            id: record.id,
+            data: record.data as Record<string, unknown>,
+            createdAt: record.createdAt,
+          }))
+          .filter(({ data }) => data.taxType === type)
+          .sort((a, b) => {
+            const dateA = new Date(
+              String(a.data.changedAt || a.createdAt),
+            ).getTime();
+
+            const dateB = new Date(
+              String(b.data.changedAt || b.createdAt),
+            ).getTime();
+
+            return dateB - dateA;
+          });
+
+        const history = entries.map(({ id, data }, index) => ({
+          id,
+          taxType: type,
+          percentage: Number(data.percentage),
+          effectiveDate: String(data.effectiveDate || ''),
+          changedBy: String(data.changedBy || 'Unknown'),
+          changedAt: String(data.changedAt || ''),
+          status: index === 0 ? 'Active' : 'Expired',
+        }));
+
+        return res.json(history);
+      } catch (error) {
+        console.error(`Failed to load ${type.toUpperCase()} rate history:`, error);
+        return res.status(500).json({
+          error: 'Could not load tax rate history.',
+        });
+      }
+    },
+  );
+
+  // Save a WHT or VAT rate and create its history entry.
+  router.post(
+    '/api/tax-rates/:type',
+    requireAuth,
+    requireActiveAppAccount,
+    requirePermission('update_settings'),
+    async (req, res) => {
+      const identity = (req as AuthenticatedRequest).authUser;
+      const access = (req as AppAccessRequest).appAccess;
+      const type = req.params.type;
+
+      if (!isTaxRateType(type)) {
+        return res.status(400).json({ error: 'Invalid tax rate type.' });
+      }
+
+      const percentage = Number(req.body?.percentage);
+      const effectiveDateInput = req.body?.effectiveDate;
+      const effectiveDate = typeof effectiveDateInput === 'string' ? effectiveDateInput : '';
+
+      if (
+        !Number.isFinite(percentage) ||
+        percentage < 0 ||
+        percentage > 100
+      ) {
+        return res.status(400).json({
+          error: 'Tax rate must be a number between 0 and 100.',
+        });
+      }
+
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveDate) || Number.isNaN(Date.parse(`${effectiveDate}T00:00:00Z`))) {
+        return res.status(400).json({ error: 'Enter a valid effective date.' });
+      }
+
+      if (!identity) {
+        return res.status(401).json({
+          error: 'Authentication is required.',
+        });
+      }
+
+      const field = getTaxRateField(type);
+      const now = new Date();
+      const timestamp = now.toISOString();
+
+      // Prefer the name on the provisioned account, with the verified
+      // Verified account email as a fallback.
+      const changedBy =
+        typeof access?.selfUser?.name === 'string' &&
+        access.selfUser.name.trim()
+          ? access.selfUser.name.trim()
+          : identity.email || identity.uid;
+
+      try {
+        const result = await prisma.$transaction(async (tx) => {
+          const settingsRecords = await tx.appRecord.findMany({
+            where: { collection: 'tax_settings' },
+          });
+
+          // There should normally be one tax settings record.
+          // Prefer "default" if it exists; otherwise preserve the
+          // existing record ID rather than creating a second settings record.
+          const settingsRecord =
+            settingsRecords.find((record) => record.id === 'default') ||
+            settingsRecords[0];
+
+          const existingSettings = isRecordData(settingsRecord?.data)
+            ? settingsRecord.data
+            : {};
+
+          const currentPercentage = Number(existingSettings[field] ?? 0);
+          const effectiveDateField = type === 'wht' ? 'withholdingTaxEffectiveDate' : 'vatEffectiveDate';
+          const currentEffectiveDate = String(existingSettings[effectiveDateField] || '');
+
+          // Skip only when both the rate and its effective date are unchanged.
+          if (
+          settingsRecord &&
+          field in existingSettings &&
+          Number.isFinite(currentPercentage) &&
+          currentPercentage === percentage &&
+          currentEffectiveDate === effectiveDate
+          ) {
+            return {
+              changed: false,
+              percentage,
+              effectiveDate,
+            };
+          }
+
+          const historyId = randomUUID();
+
+          const historyData = {
+            id: historyId,
+            taxType: type,
+            percentage,
+            effectiveDate,
+            changedBy,
+            changedAt: timestamp,
+          };
+
+          // Remove legacy schedules so the settings record no longer
+          // retains scheduled-rate configuration.
+          const {
+            withholdingTaxSchedule: _oldWhtSchedule,
+            vatSchedule: _oldVatSchedule,
+            ...settingsWithoutSchedules
+          } = existingSettings;
+
+          const updatedSettings: Record<string, unknown> = {
+            ...settingsWithoutSchedules,
+            [field]: percentage,
+            [effectiveDateField]: effectiveDate,
+            lastUpdated: timestamp,
+          };
+
+          // Keep the existing VAT compatibility field in sync.
+          if (type === 'vat') {
+            updatedSettings.graTaxPercentage = percentage;
+          }
+
+          if (settingsRecord) {
+            await tx.appRecord.update({
+              where: {
+                collection_id: {
+                  collection: 'tax_settings',
+                  id: settingsRecord.id,
+                },
+              },
+              data: {
+                data: updatedSettings as Prisma.InputJsonObject,
+              },
+            });
+          } else {
+            await tx.appRecord.create({
+              data: {
+                collection: 'tax_settings',
+                id: 'default',
+                data: {
+                  id: 'default',
+                  ...updatedSettings,
+                } as Prisma.InputJsonObject,
+              },
+            });
+          }
+
+          // Store the history entry in the same transaction as the
+          // settings update. Either both writes succeed or neither does.
+          await tx.appRecord.create({
+            data: {
+              collection: 'tax_rate_history',
+              id: historyId,
+              data: historyData as Prisma.InputJsonObject,
+            },
+          });
+
+          return {
+            changed: true,
+            percentage,
+            effectiveDate,
+            historyId,
+          };
+        });
+
+        if (result.changed) {
+          await recordAudit(
+            identity,
+            'System Configuration',
+            result.historyId || type,
+            `${type.toUpperCase()} Rate Updated to ${percentage}%`,
+            'Success',
+          );
+        }
+
+        return res.json({
+          success: true,
+          changed: result.changed,
+          percentage: result.percentage,
+          effectiveDate: result.effectiveDate || effectiveDate,
+        });
+      } catch (error) {
+        await recordAudit(
+          identity,
+          'System Configuration',
+          type,
+          `${type.toUpperCase()} Rate Update Failed`,
+          'Failed',
+        );
+
+        console.error(`Failed to save ${type.toUpperCase()} rate:`, error);
+
+        return res.status(500).json({
+          error: 'Failed to save the tax rate. Your previous rate has been preserved.',
+        });
+      }
+    },
+  );
+
+
+  router.patch('/api/profile', requireAuth, requireActiveAppAccount, async (req, res) => {
     const access = (req as AppAccessRequest).appAccess;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
     if (!access?.userId) return res.status(403).json({ error: 'A provisioned SmartBroker account is required to edit this profile.' });
@@ -178,8 +451,8 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.get('/api/profile/activity', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.get('/api/profile/activity', requireAuth, requireActiveAppAccount, async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     if (!identity?.email) return res.json([]);
     try {
       const records = await prisma.appRecord.findMany({ where: { collection: 'role_audit_logs' }, orderBy: { createdAt: 'desc' } });
@@ -197,7 +470,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.get('/api/audit', requireFirebaseAuth, requireActiveAppAccount, requirePermission('read_settings'), async (_req, res) => {
+  router.get('/api/audit', requireAuth, requireActiveAppAccount, requirePermission('read_settings'), async (_req, res) => {
     try {
       const records = await prisma.appRecord.findMany({ where: { collection: 'role_audit_logs' }, orderBy: { createdAt: 'desc' } });
       const entries = records.map((record) => record.data).filter((entry) => {
@@ -211,7 +484,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.get('/api/records', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
+  router.get('/api/records', requireAuth, requireActiveAppAccount, async (req, res) => {
     try {
       const access = (req as AppAccessRequest).appAccess;
       const storedRecords = await prisma.appRecord.findMany({
@@ -243,8 +516,8 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.post('/api/records/import', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.post('/api/records/import', requireAuth, requireActiveAppAccount, async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     const records = req.body?.records;
     if (!Array.isArray(records) || records.length === 0 || records.length > DATABASE_IMPORT_BATCH_SIZE) {
       await recordAudit(identity, 'System Configuration', 'import', 'Record Import Rejected', 'Failed');
@@ -259,6 +532,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
         !isRecordData(record) ||
         typeof record.collection !== 'string' ||
         !allowedCollections.has(record.collection) ||
+        record.collection === 'tax_settings' ||
         record.collection === 'role_audit_logs' ||
         typeof record.id !== 'string' ||
         record.id.length === 0 ||
@@ -290,8 +564,8 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.put('/api/records/:collection/:id', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.put('/api/records/:collection/:id', requireAuth, requireActiveAppAccount, async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     const { collection, id } = req.params;
     if (collection === 'role_audit_logs') {
       await recordAudit(identity, 'Audit Trail', id, 'Audit Log Modification Rejected', 'Failed');
@@ -313,6 +587,32 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     try {
       const where = { collection_id: { collection, id } };
       const existing = await prisma.appRecord.findUnique({ where });
+
+if (collection === 'tax_settings') {
+  const incomingData = req.body as Record<string, unknown>;
+  const existingData = isRecordData(existing?.data)
+    ? existing.data
+    : {};
+
+  const taxRateFields = [
+    'withholdingTaxPercentage',
+    'vatPercentage',
+    'graTaxPercentage',
+  ];
+
+  const changesTaxRate = taxRateFields.some((field) => {
+    if (!(field in incomingData)) return false;
+
+    return Number(incomingData[field]) !== Number(existingData[field] ?? 0);
+  });
+
+  if (changesTaxRate) {
+    return res.status(400).json({
+      error: 'Tax rates must be updated through the dedicated tax rate endpoint so that history is recorded.',
+    });
+  }
+}
+
       const access = (req as AppAccessRequest).appAccess;
       const operation = existing ? 'update' : 'create';
       const permission = permissionForCollection(collection, operation);
@@ -465,9 +765,14 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.delete('/api/records/:collection/:id', requireFirebaseAuth, requireActiveAppAccount, requireCollectionPermission('delete'), async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.delete('/api/records/:collection/:id', requireAuth, requireActiveAppAccount, requireCollectionPermission('delete'), async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     const { collection, id } = req.params;
+    if (collection === 'tax_settings') {
+      return res.status(403).json({
+        error: 'Tax settings cannot be deleted through the generic records endpoint.',
+      });
+    }
     if (collection === 'role_audit_logs') {
       await recordAudit(identity, 'Audit Trail', id, 'Audit Log Deletion Rejected', 'Failed');
       return res.status(403).json({ error: 'Audit log entries are append-only.' });
@@ -488,7 +793,7 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.get('/api/support/reminders', requireFirebaseAuth, requireActiveAppAccount, async (_req, res) => {
+  router.get('/api/support/reminders', requireAuth, requireActiveAppAccount, async (_req, res) => {
     try {
       const records = await prisma.appRecord.findMany({ where: { collection: 'reminders' } });
       const reminders = records
@@ -519,8 +824,8 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.patch('/api/support/reminders/:id/read', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.patch('/api/support/reminders/:id/read', requireAuth, requireActiveAppAccount, async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     try {
       const where = { collection_id: { collection: 'reminders', id: req.params.id } };
       const existing = await prisma.appRecord.findUnique({ where });
@@ -539,8 +844,8 @@ export function createRecordRouter({ prisma, verifyIdToken }: RecordRouterDepend
     }
   });
 
-  router.post('/api/support/feedback', requireFirebaseAuth, requireActiveAppAccount, async (req, res) => {
-    const identity = (req as AuthenticatedRequest).firebaseUser;
+  router.post('/api/support/feedback', requireAuth, requireActiveAppAccount, async (req, res) => {
+    const identity = (req as AuthenticatedRequest).authUser;
     const rating = Number(req.body?.rating);
     const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim() : '';
     if (!identity || !Number.isInteger(rating) || rating < 1 || rating > 5 || !comment || comment.length > 2000) {

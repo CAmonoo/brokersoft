@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { FilterDropdown } from './FilterDropdown';
 import { RenewalReminder, Policy, Client, NotificationLog, CommunicationChannel } from '../types';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 import { SearchFilterCard } from './SearchFilterCard';
 
 interface RemindersViewProps {

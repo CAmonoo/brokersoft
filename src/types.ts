@@ -113,6 +113,8 @@ export interface TaxSettings {
   withholdingTaxPercentage: number;
   graTaxPercentage?: number;
   vatPercentage?: number;
+  withholdingTaxEffectiveDate?: string;
+  vatEffectiveDate?: string;
   withholdingTaxSchedule?: TaxRatePeriodSetting[];
   vatSchedule?: TaxRatePeriodSetting[];
   taxRates?: TaxRateSetting[];

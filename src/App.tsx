@@ -11,8 +11,7 @@ declare global {
 }
 
 import { AccountAccessError, getDatabaseRecords, saveToDb } from './database';
-import { onAuthStateChanged, User, signOut } from 'firebase/auth';
-import { auth } from './firebase';
+import { auth, onAuthStateChanged, signOut, type AuthUser as User } from './supabase';
 import { LoginView } from './components/LoginView';
 import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
@@ -107,6 +106,7 @@ const PERSISTED_APP_TABS = new Set([
   'settings',
 ]);
 const ACTIVE_TAB_STORAGE_KEY = 'smartbroker.activeTab';
+const ACTIVE_CONFIGURATION_MODULE_STORAGE_KEY = 'smartbroker.activeConfigurationModule';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -117,7 +117,9 @@ export default function App() {
     return savedTab && PERSISTED_APP_TABS.has(savedTab) ? savedTab : 'dashboard';
   });
   const [activeProfileSection, setActiveProfileSection] = useState<'overview' | 'personal' | 'professional' | 'security' | 'activity' | 'documents'>('overview');
-  const [activeConfigurationModule, setActiveConfigurationModule] = useState('companies');
+  const [activeConfigurationModule, setActiveConfigurationModule] = useState<string>(() =>
+    window.localStorage.getItem(ACTIVE_CONFIGURATION_MODULE_STORAGE_KEY) || 'companies'
+  );
   const [activeDrawer, setActiveDrawer] = useState<'clients-onboard' | 'claims-new' | 'policies-new' | null>(null);
   const [newPolicyFormKey, setNewPolicyFormKey] = useState<number>(Date.now());
   const [newPolicyClientId, setNewPolicyClientId] = useState<string | undefined>();
@@ -127,6 +129,10 @@ export default function App() {
   useEffect(() => {
     window.localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
   }, [activeTab]);
+
+  useEffect(() => {
+    window.localStorage.setItem(ACTIVE_CONFIGURATION_MODULE_STORAGE_KEY, activeConfigurationModule);
+  }, [activeConfigurationModule]);
 
   const handleNavigateTab = (tab: string) => {
     if (tab === 'settings' && permittedConfigurationModules.length === 0) return;
@@ -172,7 +178,7 @@ export default function App() {
   const currentPermissions = currentUser?.customPermissions?.length
     ? currentUser.customPermissions
     : [...new Set(currentRoles.flatMap((role) => role.permissions))];
-  // Accounts created through Firebase before the in-app team record exists have
+  // Auth accounts without an in-app team record have
   // no local role to inspect. Preserve their existing authenticated access.
   const canReadSettings = currentUser
     ? currentPermissions.includes('read_settings' as any)
@@ -290,7 +296,13 @@ export default function App() {
           setInsuranceCompanies((records.insurance_companies ?? []) as InsuranceCompanySetting[]);
           setRiskCategories((records.risk_categories ?? []) as RiskCategorySetting[]);
           setRiskTypes((records.risk_types ?? []) as RiskTypeSetting[]);
-          setCurrencies((records.currencies ?? []) as CurrencySetting[]);
+          const savedCurrencies = (records.currencies ?? []) as CurrencySetting[];
+          const ghanaCedi = savedCurrencies.find((currency) => currency.code.toUpperCase() === 'GHS')
+            || INITIAL_CURRENCIES.find((currency) => currency.code === 'GHS')!;
+          setCurrencies([
+            { ...ghanaCedi, code: 'GHS', name: 'Ghana Cedi', symbol: 'GH₵', isBaseCurrency: true, status: 'Active' },
+            ...savedCurrencies.filter((currency) => currency.code.toUpperCase() !== 'GHS').map((currency) => ({ ...currency, isBaseCurrency: false })),
+          ]);
           setBranches((records.branches ?? []) as BranchSetting[]);
           const savedClaimStatuses = (records.claim_statuses ?? []) as ClaimStatusSetting[];
           const defaultStatusIds = new Set(INITIAL_CLAIM_STATUSES.map((status) => status.id));

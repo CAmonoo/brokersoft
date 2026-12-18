@@ -53,6 +53,7 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
     location: '',
     relationshipOfficerId: '',
   });
+  const mapSearchQuery = [formData.address, formData.location].filter(Boolean).join(', ');
 
   const handleWizardSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -308,17 +309,18 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowMapModal(true)}
-                            className="text-micro font-normal text-teal-700 hover:text-teal-700 bg-teal-50 hover:bg-teal-100 px-2 py-0.5 rounded-md transition-all cursor-pointer flex items-center gap-1"
+                            disabled={!formData.address.trim()}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <MapPin className="w-3 h-3" /> Map Preview
                           </button>
                           <button
                             type="button"
                             onClick={() => {
-                              const query = formData.address || 'Accra Financial Enclave';
+                              const query = mapSearchQuery || 'Ghana';
                               window.open(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`, '_blank');
                             }}
-                            className="text-micro font-normal text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 rounded-md transition-all cursor-pointer flex items-center gap-1"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                           >
                             Google Maps <ExternalLink className="w-3 h-3" />
                           </button>
@@ -597,10 +599,10 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
               type="button"
               disabled={wizardStep === 1}
               onClick={() => setWizardStep(wizardStep - 1)}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-full text-xs font-normal transition-all cursor-pointer ${
+              className={`inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed ${
                 wizardStep === 1 
                   ? 'opacity-0 pointer-events-none' 
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  : ''
               }`}
             >
               <ArrowLeft className="w-4 h-4" />
@@ -610,7 +612,7 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
             {wizardStep < 3 ? (
               <button
                 type="submit"
-                className="flex items-center gap-2 px-7 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-normal rounded-full transition-all shadow-md shadow-teal-900/25 active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
               >
                 Proceed to {wizardStep === 1 ? 'Risk Setup' : 'Final Verification'}
                 <ArrowRight className="w-4 h-4" />
@@ -618,7 +620,7 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
             ) : (
               <button 
                 type="submit" 
-                className="flex items-center gap-2 px-8 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-normal rounded-full transition-all shadow-md shadow-teal-900/25 active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-2 rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
               >
                 <CheckCircle2 className="w-4 h-4" />
                 Commit & Onboard Client
@@ -632,45 +634,44 @@ export const OnboardClientView: React.FC<OnboardClientViewProps> = ({
       {/* Map Preview Modal */}
       {<AnimatePresence>{showMapModal && (
         <motion.div initial={{ opacity: 0, y: 14, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: 0.99 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="fixed inset-0 z-[90] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-3xl max-w-3xl w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
+                <div className="w-9 h-9 rounded-xl bg-teal-50 text-teal-700 flex items-center justify-center">
                   <MapPin className="w-5 h-5" />
                 </div>
                 <div>
                   <h4 className="text-sm font-normal text-slate-900">Office Location Map Preview</h4>
-                  <p className="text-helper text-slate-500 truncate max-w-[300px]">{formData.address || 'No address entered yet'}</p>
+                  <p className="text-helper text-slate-500 truncate max-w-[min(70vw,560px)]">{mapSearchQuery || 'No office address entered yet'}</p>
                 </div>
               </div>
               <button
                 onClick={() => setShowMapModal(false)}
-                className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-600 font-normal text-xs transition-colors cursor-pointer"
+                className="rounded-lg p-2 text-slate-500 transition-colors hover:bg-slate-100 hover:text-slate-900"
               >
                 ✕
               </button>
             </div>
 
             {/* Interactive Map Embed */}
-            <div className="relative w-full h-64 rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center">
-              <iframe
-                title="Office Location Map"
-                width="100%"
-                height="100%"
-                style={{ border: 0 }}
-                loading="lazy"
-                src={`https://maps.google.com/maps?q=${encodeURIComponent(formData.address || 'Accra Financial Enclave')}&t=&z=15&ie=UTF8&iwloc=&output=embed`}
-              ></iframe>
+            <div className="relative h-[min(58vh,440px)] min-h-64 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+              {mapSearchQuery ? (
+                <iframe title={`Map preview for ${mapSearchQuery}`} className="h-full w-full border-0" loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={`https://www.google.com/maps?q=${encodeURIComponent(mapSearchQuery)}&output=embed`} />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center px-6 text-center text-slate-500">
+                  <MapPin className="mb-2 h-8 w-8 text-slate-400" />
+                  <p className="text-sm font-medium">Enter an office address to preview its location.</p>
+                  <button type="button" onClick={() => setShowMapModal(false)} className="mt-3 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Return to address</button>
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-helper text-slate-500 font-normal">
-                Coordinates pinned successfully for risk underwriting.
-              </span>
+              <span className="text-helper text-slate-500 font-normal">Map preview based on the office address. Confirm to return to the form.</span>
               <button
                 type="button"
                 onClick={() => setShowMapModal(false)}
-                className="px-5 py-2 bg-teal-700 hover:bg-teal-700 text-white rounded-xl text-xs font-normal transition-all cursor-pointer shadow-sm"
+                className="rounded-xl bg-teal-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-teal-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2"
               >
                 Confirm Location
               </button>

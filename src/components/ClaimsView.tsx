@@ -10,6 +10,7 @@ import {
   Shield,
   User,
   MoreVertical,
+  Upload,
 } from 'lucide-react';
 import { Combobox } from './Combobox';
 import { FilterDropdown } from './FilterDropdown';
@@ -19,6 +20,8 @@ import { Claim, Client, Policy, ClaimStatus, ClaimStatusSetting, CurrencySetting
 import { formatAccounting } from '../utils/formatUtils';
 import { INITIAL_CLAIM_STATUSES } from '../mockData';
 import { calculateClaimReceivableRows, isOutstandingClaim } from '../utils/claimReceivables';
+import { BulkImportModal } from './BulkImportModal';
+import { normalizeImportHeader, parseImportDate, readImportFile } from '../utils/importRows';
 
 interface ClaimsViewProps {
   claims: Claim[];
@@ -61,6 +64,38 @@ export const ClaimsView: React.FC<ClaimsViewProps> = ({
   const [updateStageError, setUpdateStageError] = useState('');
   const [activeActionMenu, setActiveActionMenu] = useState<string | null>(null);
   const [actionMenuPosition, setActionMenuPosition] = useState<{ top: number; left: number } | null>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
+
+  const handleImportClaims = async (file: File) => {
+    const rows = await readImportFile(file);
+    if (rows.length < 2) return 'The selected file has no claim rows.';
+    const headers = rows[0].map(normalizeImportHeader);
+    const get = (cells: string[], ...keys: string[]) => { const index = headers.findIndex((header) => keys.includes(header)); return index >= 0 ? (cells[index] || '').trim() : ''; };
+    const seenNumbers = new Set(claims.map((claim) => claim.claimNumber.trim().toLowerCase()));
+    let imported = 0; let skipped = 0;
+    for (const [index, cells] of rows.slice(1).entries()) {
+      const policyNumber = get(cells, 'policynumber', 'policy');
+      const policy = policies.find((item) => item.policyNumber.toLowerCase() === policyNumber.toLowerCase());
+      const claimNumber = get(cells, 'claimnumber', 'claimno', 'number');
+      const title = get(cells, 'title', 'claimtitle') || claimNumber;
+      const claimedAmount = Number(get(cells, 'claimedamount', 'lossamount', 'amount').replace(/[^0-9.-]/g, ''));
+      const lossDate = parseImportDate(get(cells, 'lossdate', 'dateofloss'));
+      const filedDate = parseImportDate(get(cells, 'fileddate', 'notificationdate')) || new Date().toISOString().slice(0, 10);
+      if (!policy || !claimNumber || seenNumbers.has(claimNumber.toLowerCase()) || !title || !lossDate || !Number.isFinite(claimedAmount) || claimedAmount < 0) { skipped += 1; continue; }
+      const claim: Claim = {
+        id: `clm-import-${Date.now()}-${index}`, clientId: policy.clientId, clientName: policy.clientName,
+        policyId: policy.id, policyNumber: policy.policyNumber, riskType: policy.riskType, claimNumber, title,
+        lossDate, filedDate, status: get(cells, 'status', 'claimstatus') || 'Notification', claimedAmount,
+        approvedAmount: Number(get(cells, 'approvedamount').replace(/[^0-9.-]/g, '')) || undefined,
+        settledAmount: Number(get(cells, 'settledamount', 'paidamount').replace(/[^0-9.-]/g, '')) || undefined,
+        lossDescription: get(cells, 'lossdescription', 'description'), location: get(cells, 'location'),
+        claimantContact: get(cells, 'claimantcontact', 'contact'), adjusterName: get(cells, 'adjustername', 'adjuster'),
+        notes: get(cells, 'notes'), evidenceDocIds: [], activityLog: [],
+      };
+      try { await onAddClaim(claim); imported += 1; seenNumbers.add(claimNumber.toLowerCase()); } catch { skipped += 1; }
+    }
+    return `Imported ${imported} claim${imported === 1 ? '' : 's'}${skipped ? `; skipped ${skipped} invalid, unlinked, or duplicate row${skipped === 1 ? '' : 's'}` : ''}.`;
+  };
   useEffect(() => {
     setCurrentPage(1);
   }, [search, statusFilter]);
@@ -200,6 +235,7 @@ export const ClaimsView: React.FC<ClaimsViewProps> = ({
             className="!h-[42px]"
           />
         </div>
+        <button type="button" onClick={() => setIsImportOpen(true)} className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50"><Upload className="h-4 w-4" />Import Claims</button>
         <button
           type="button"
           onClick={() => onNavigateTab('claims-new')}
@@ -589,6 +625,7 @@ export const ClaimsView: React.FC<ClaimsViewProps> = ({
         </motion.div>
       )}</AnimatePresence>}
 
+      <BulkImportModal type="claims" open={isImportOpen} onClose={() => setIsImportOpen(false)} onImport={handleImportClaims} />
     </div>
   );
 };

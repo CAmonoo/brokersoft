@@ -138,7 +138,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
 
       <div
         ref={controlRef}
-        className={`relative flex h-[46px] min-h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border bg-white px-4 transition-colors hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 ${error ? 'border-red-300' : 'border-slate-200'} ${disabled || loading ? 'cursor-not-allowed opacity-60' : ''}`}
+        className={`relative flex h-[42px] min-h-[42px] w-full cursor-pointer items-center justify-between rounded-xl border bg-white px-4 transition-colors hover:border-slate-300 focus-within:border-slate-400 focus-within:ring-2 focus-within:ring-slate-900/5 ${error ? 'border-red-300' : 'border-slate-200'} ${disabled || loading ? 'cursor-not-allowed opacity-60' : ''}`}
         onClick={() => {
           if (disabled || loading) return;
           if (!isOpen) {
@@ -161,7 +161,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={handleInputKeyDown}
             placeholder={selectedOption?.label || searchPlaceholder}
-            className="min-w-0 flex-1 border-none bg-transparent py-0 text-sm text-slate-900 outline-none placeholder:text-slate-400 focus:ring-0"
+            className="min-w-0 flex-1 border-none bg-transparent py-0 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:ring-0"
           />
         ) : (
           <button
@@ -177,7 +177,7 @@ export const Combobox: React.FC<ComboboxProps> = ({
                 setSearchQuery('');
               }
             }}
-            className={`min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-sm outline-none focus:ring-0 ${selectedOption ? 'text-slate-900' : 'text-slate-400'}`}
+            className={`min-w-0 flex-1 truncate border-0 bg-transparent p-0 text-left text-xs outline-none focus:ring-0 ${selectedOption ? 'text-slate-900' : 'text-slate-400'}`}
           >
             {loading ? 'Loading…' : selectedOption?.label || placeholder}
           </button>

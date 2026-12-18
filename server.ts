@@ -3,12 +3,12 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
-import { getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 import dotenv from 'dotenv';
 import { prisma } from './src/prisma';
 import { createRecordRouter } from './src/api/recordRoutes';
-import { createFirebaseAuthMiddleware } from './src/api/auth';
+import { createSupabaseAuthMiddleware } from './src/api/auth';
+import type { AuthenticatedRequest } from './src/api/auth';
+import { INITIAL_ROLES } from './src/mockData';
 
 dotenv.config();
 
@@ -16,17 +16,19 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
-  const PORT = Number(process.env.PORT ?? 3000);
-  const firebaseAdminApp = getApps().find((firebaseApp) => firebaseApp.name === 'smartbroker-api')
-    ?? initializeApp(
-      { projectId: process.env.FIREBASE_PROJECT_ID || 'gen-lang-client-0174611961' },
-      'smartbroker-api',
-    );
-  const firebaseAdminAuth = getAuth(firebaseAdminApp);
-  const requireFirebaseAuth = createFirebaseAuthMiddleware(async (token) => {
-    const decodedToken = await firebaseAdminAuth.verifyIdToken(token);
-    return { uid: decodedToken.uid, email: decodedToken.email };
-  });
+  const PORT = Number(process.env.PORT ?? 3002);
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+  const verifyAccessToken = async (token: string) => {
+    if (!supabaseUrl || !supabaseAnonKey) throw new Error('Supabase server environment is not configured.');
+    const response = await fetch(`${supabaseUrl}/auth/v1/user`, {
+      headers: { apikey: supabaseAnonKey, Authorization: `Bearer ${token}` },
+    });
+    if (!response.ok) throw Object.assign(new Error('Supabase rejected the access token.'), { code: String(response.status) });
+    const user = await response.json() as { id: string; email?: string };
+    return { uid: user.id, email: user.email };
+  };
+  const requireSupabaseAuth = createSupabaseAuthMiddleware(verifyAccessToken);
 
   app.use(express.json({ limit: '10mb' }));
 
@@ -40,12 +42,130 @@ async function startServer() {
     }
   });
 
+  const legacyLoginAttempts = new Map<string, { count: number; windowStarted: number }>();
+  app.post('/api/auth/migrate-firebase-login', async (req, res) => {
+    const now = Date.now();
+    for (const [key, value] of legacyLoginAttempts) {
+      if (now - value.windowStarted >= 15 * 60_000) legacyLoginAttempts.delete(key);
+    }
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const attempt = legacyLoginAttempts.get(ip);
+    if (attempt && now - attempt.windowStarted < 15 * 60_000 && attempt.count >= 8) {
+      return res.status(429).json({ error: 'Too many sign-in attempts. Try again later.' });
+    }
+    if (!attempt || now - attempt.windowStarted >= 15 * 60_000) legacyLoginAttempts.set(ip, { count: 1, windowStarted: now });
+    else legacyLoginAttempts.set(ip, { ...attempt, count: attempt.count + 1 });
+
+    const firebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!firebaseApiKey || !supabaseUrl || !serviceRoleKey) {
+      return res.status(503).json({ error: 'Legacy sign-in migration is not configured on the server.' });
+    }
+    if (!email || !password || password.length > 4096) return res.status(400).json({ error: 'Enter your email and password.' });
+
+    try {
+      const firebaseResponse = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseApiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      });
+      if (!firebaseResponse.ok) return res.status(401).json({ error: 'Email or password is incorrect.' });
+      const firebaseUser = await firebaseResponse.json() as {
+        localId: string; email: string; emailVerified?: boolean; displayName?: string; photoUrl?: string;
+      };
+
+      const adminHeaders = {
+        apikey: serviceRoleKey,
+        Authorization: `Bearer ${serviceRoleKey}`,
+        'Content-Type': 'application/json',
+      };
+      const listedUsers = await fetch(`${supabaseUrl}/auth/v1/admin/users?page=1&per_page=1000`, { headers: adminHeaders });
+      if (!listedUsers.ok) return res.status(503).json({ error: 'Could not look up the Supabase account for this email.' });
+      const usersPayload = await listedUsers.json() as { users?: Array<{ id: string; email?: string }> };
+      const existing = usersPayload.users?.find((user) => user.email?.toLowerCase() === firebaseUser.email.toLowerCase());
+      const payload = {
+        email: firebaseUser.email,
+        password,
+        // Firebase has just verified the existing credential, so complete the Supabase
+        // email identity without forcing a second email confirmation during cutover.
+        email_confirm: true,
+        user_metadata: {
+          firebase_uid: firebaseUser.localId,
+          ...(firebaseUser.displayName ? { full_name: firebaseUser.displayName } : {}),
+          ...(firebaseUser.photoUrl ? { avatar_url: firebaseUser.photoUrl } : {}),
+        },
+      };
+      const destination = existing
+        ? `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(existing.id)}`
+        : `${supabaseUrl}/auth/v1/admin/users`;
+      const supabaseResponse = await fetch(destination, {
+        method: existing ? 'PUT' : 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify(payload),
+      });
+      if (!supabaseResponse.ok) {
+        console.error('Supabase first-login migration failed with status:', supabaseResponse.status);
+        return res.status(503).json({ error: 'Your Firebase sign-in was verified, but account migration failed. Please try again or contact an administrator.' });
+      }
+      return res.json({ success: true, migrated: !existing });
+    } catch (error) {
+      console.error('Firebase first-login migration failed:', error instanceof Error ? error.message : 'Unknown error');
+      return res.status(503).json({ error: 'The account migration service is unavailable.' });
+    }
+  });
+
   app.use(createRecordRouter({
     prisma,
-    verifyIdToken: async (token) => (await firebaseAdminAuth.verifyIdToken(token)),
+    verifyAccessToken,
   }));
-  app.use('/api/gemini', requireFirebaseAuth);
-  app.use('/api/reminders/send', requireFirebaseAuth);
+  app.post('/api/auth/invite', requireSupabaseAuth, async (req, res) => {
+    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim() : '';
+    if (!serviceRoleKey) return res.status(503).json({ error: 'Team invitations are not configured. Set SUPABASE_SERVICE_ROLE_KEY on the server.' });
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+    try {
+      const identity = (req as AuthenticatedRequest).authUser;
+      const [userRecords, roleRecords] = await Promise.all([
+        prisma.appRecord.findMany({ where: { collection: 'users' } }),
+        prisma.appRecord.findMany({ where: { collection: 'roles' } }),
+      ]);
+      const actor = userRecords.find(({ data }) => data && typeof data === 'object' && 'email' in data
+        && typeof data.email === 'string' && data.email.trim().toLowerCase() === (identity?.email || '').trim().toLowerCase());
+      if (actor && actor.data && typeof actor.data === 'object' && 'status' in actor.data && actor.data.status === 'Suspended') {
+        return res.status(403).json({ error: 'This SmartBroker account is suspended.' });
+      }
+      if (userRecords.length && !actor) return res.status(403).json({ error: 'This account is not provisioned in SmartBroker.' });
+      const actorData = actor?.data && typeof actor.data === 'object' ? actor.data as Record<string, unknown> : {};
+      const assignedIds = Array.isArray(actorData.roleIds)
+        ? actorData.roleIds.filter((value): value is string => typeof value === 'string')
+        : typeof actorData.roleId === 'string' ? [actorData.roleId] : [];
+      const permissions = Array.isArray(actorData.customPermissions) && actorData.customPermissions.length
+        ? actorData.customPermissions
+        : [
+          ...INITIAL_ROLES.filter((role) => assignedIds.includes(role.id)).flatMap((role) => role.permissions),
+          ...roleRecords.filter((role) => assignedIds.includes(role.id) && role.data && typeof role.data === 'object' && 'permissions' in role.data && Array.isArray(role.data.permissions))
+            .flatMap((role) => (role.data as { permissions: unknown[] }).permissions),
+        ];
+      if (userRecords.length && !permissions.includes('create_settings')) {
+        return res.status(403).json({ error: 'Your role does not allow team invitations.' });
+      }
+      const response = await fetch(`${supabaseUrl}/auth/v1/invite`, {
+        method: 'POST',
+        headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, data: {}, redirect_to: process.env.APP_URL }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) return res.status(response.status).json({ error: result.msg || result.message || 'Could not invite this user.' });
+      return res.json({ success: true });
+    } catch (error) {
+      console.error('Supabase invitation failed:', error);
+      return res.status(503).json({ error: 'Supabase invitation service is unavailable.' });
+    }
+  });
+  app.use('/api/gemini', requireSupabaseAuth);
+  app.use('/api/reminders/send', requireSupabaseAuth);
 
   // Initialize Gemini client lazily/safely
   const getAiClient = () => {

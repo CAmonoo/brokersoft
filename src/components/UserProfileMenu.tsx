@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { KeyRound, LogOut, Settings, UserRound } from 'lucide-react';
-import { auth } from '../firebase';
-import { signOut } from 'firebase/auth';
+import { auth, signOut } from '../supabase';
 
 export interface UserProfileMenuProps {
   name?: string;

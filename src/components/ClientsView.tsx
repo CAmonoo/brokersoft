@@ -17,6 +17,7 @@ import { FilterDropdown } from './FilterDropdown';
 import { SearchFilterCard } from './SearchFilterCard';
 import { Pagination } from './Pagination';
 import { EditClientModal } from './EditClientModal';
+import { BulkImportModal } from './BulkImportModal';
 import { Claim, Client, DocumentItem, Policy, UserAccount } from '../types';
 import { formatAccounting } from '../utils/formatUtils';
 import { getCollectedPremium, getPolicyPaymentStatus } from '../utils/policyFinancials';
@@ -708,7 +709,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [filterStatus, setFilterStatus] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
-  const importInputRef = useRef<HTMLInputElement>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const [activeClientModal, setActiveClientModal] = useState<{
     client: Client;
@@ -777,23 +778,20 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   };
 
   const handleImportClients = async (file?: File) => {
-    if (!file) return;
-    setImportFeedback(null);
+    if (!file) return '';
     try {
       const rows = file.name.toLowerCase().endsWith('.xlsx')
         ? parseXlsx(await file.arrayBuffer())
         : parseCsv(await file.text());
       if (rows.length < 2) {
-        setImportFeedback('The selected sheet has no client rows to import.');
-        return;
+        return 'The selected sheet has no client rows to import.';
       }
 
       const headers = rows[0].map(normalizeCsvHeader);
       const clientNameHeaders = ['companyname', 'companyclientname', 'clientname', 'name', 'company'];
       const findColumn = (...names: string[]) => headers.findIndex((header) => names.includes(header));
       if (findColumn(...clientNameHeaders) < 0) {
-        setImportFeedback('Add a Name or Company Name column to the client sheet, then try again.');
-        return;
+        return 'Add a Name or Company Name column to the client sheet, then try again.';
       }
 
       const read = (cells: string[], ...names: string[]) => {
@@ -873,10 +871,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         }
       }
 
-      setImportFeedback(`Imported ${imported} client${imported === 1 ? '' : 's'}${skipped ? `; skipped ${skipped} blank or duplicate row${skipped === 1 ? '' : 's'}` : ''}${skippedLeads ? `; skipped ${skippedLeads} lead row${skippedLeads === 1 ? '' : 's'} (leads aren’t client records)` : ''}${failed ? `; ${failed} row${failed === 1 ? '' : 's'} failed to save` : ''}.`);
+      const feedback = `Imported ${imported} client${imported === 1 ? '' : 's'}${skipped ? `; skipped ${skipped} blank or duplicate row${skipped === 1 ? '' : 's'}` : ''}${skippedLeads ? `; skipped ${skippedLeads} lead row${skippedLeads === 1 ? '' : 's'} (leads aren’t client records)` : ''}${failed ? `; ${failed} row${failed === 1 ? '' : 's'} failed to save` : ''}.`;
+      setImportFeedback(feedback);
+      return feedback;
     } catch (error) {
       console.error('Unable to read client CSV:', error);
-      setImportFeedback('Could not read that file. Please choose a valid CSV or Excel .xlsx file.');
+      return 'Could not read that file. Please choose a valid CSV or Excel .xlsx file.';
     }
   };
 
@@ -888,16 +888,6 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   };
   return (
     <div className="relative space-y-6 font-sans">
-      <input
-        ref={importInputRef}
-        type="file"
-        accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        className="hidden"
-        onChange={(event) => {
-          void handleImportClients(event.currentTarget.files?.[0]);
-          event.currentTarget.value = '';
-        }}
-      />
 
       {!activeClientPage && (
         <>
@@ -956,7 +946,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
             )}
             <button
               type="button"
-              onClick={() => importInputRef.current?.click()}
+              onClick={() => setIsImportOpen(true)}
               title="Import clients from CSV or Excel"
               className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
@@ -1213,6 +1203,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         onClose={() => setIsEditModalOpen(false)}
         onSave={handleSaveEditedClient}
       />
+      <BulkImportModal type="clients" open={isImportOpen} onClose={() => setIsImportOpen(false)} onImport={(file) => handleImportClients(file)} />
     </div>
   );
 };

@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'motion/react';
 import { Clock, Menu, HelpCircle } from 'lucide-react';
 import { SmartBrokerLogo } from './SmartBrokerLogo';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 
 import { Client, UserAccount } from '../types';
 import { generateUserGuide } from '../utils/generateUserGuide';

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { auth } from '../firebase';
-import { signInWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from 'firebase/auth';
+import { auth, signInWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from '../supabase';
 
 export const LoginView: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -25,7 +24,18 @@ export const LoginView: React.FC = () => {
         setIsResetMode(false);
       } else {
         await setPersistence(auth, browserSessionPersistence);
-        await signInWithEmailAndPassword(auth, email, password);
+        const { error: supabaseSignInError } = await signInWithEmailAndPassword(auth, email, password);
+        if (supabaseSignInError) {
+          const migrationResponse = await fetch('/api/auth/migrate-firebase-login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+          });
+          const migrationResult = await migrationResponse.json().catch(() => ({}));
+          if (!migrationResponse.ok) throw new Error(migrationResult.error || 'Sign-in failed.');
+          const { error: migratedSignInError } = await signInWithEmailAndPassword(auth, email, password);
+          if (migratedSignInError) throw migratedSignInError;
+        }
       }
     } catch (err: any) {
       setError(err.message || 'An error occurred.');

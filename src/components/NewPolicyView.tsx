@@ -86,7 +86,7 @@ export const NewPolicyView: React.FC<NewPolicyViewProps> = ({
     inceptionDate: new Date().toISOString().split('T')[0],
     expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     businessType: '',
-    currency: '',
+    currency: 'GHS',
     exchangeRate: 1.0,
     nicCharges: 0,
     relationshipOfficer: '',
@@ -782,7 +782,7 @@ export const NewPolicyView: React.FC<NewPolicyViewProps> = ({
               {newPol.currency && isForeignCurrency && (
                 <div className="space-y-2 animate-in fade-in duration-200">
                   <label className="block text-helper font-normal text-black/40 uppercase tracking-widest ml-1">
-                    Exchange Rate (1 {newPol.currency} = ? {currencies?.[0]?.code || 'USD'}) *
+                    Exchange Rate (1 {newPol.currency} = ? {baseCurrency.code}) *
                   </label>
                   <input
                     type="number"
@@ -939,7 +939,8 @@ export const NewPolicyView: React.FC<NewPolicyViewProps> = ({
                   min="0"
                   max={newPol.annualPremium}
                   step="0.01"
-                  value={newPol.paidAmount ?? 0}
+                  value={newPol.paidAmount > 0 ? newPol.paidAmount : ''}
+                  placeholder="Enter amount received"
                   onChange={(event) => {
                     setNewPol({ ...newPol, paidAmount: Number(event.target.value) || 0 });
                     if (formErrors.paidAmount) {
@@ -1018,7 +1019,7 @@ export const NewPolicyView: React.FC<NewPolicyViewProps> = ({
             </div>
 
             {/* Large net brokerage display - Main Focus */}
-            <div className="bg-slate-950 rounded-2xl p-6 text-center space-y-1.5 shadow-sm">
+            <div className="bg-teal-700 rounded-2xl p-6 text-center space-y-1.5 shadow-sm">
               <span className="text-micro text-white/40 font-normal block uppercase tracking-widest">Net Commission</span>
               <span className={`text-3xl font-normal font-mono tracking-tight block ${hasCommissionData ? 'text-white' : 'text-white/40'}`}>
                 {hasCommissionData ? formatAccounting(netBrokerageAmount, currSym) : '—'}

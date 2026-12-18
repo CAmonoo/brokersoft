@@ -18,7 +18,7 @@ import {
 import { Combobox } from './Combobox';
 import { DocumentItem, Client, DocumentCategory } from '../types';
 import { generateRecordId } from '../utils/recordIds';
-import { auth } from '../firebase';
+import { auth } from '../supabase';
 import { SearchFilterCard } from './SearchFilterCard';
 
 interface DocumentsViewProps {

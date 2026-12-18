@@ -180,9 +180,9 @@ export const DateRangePicker: React.FC<DateRangePickerProps> = ({
       {/* Trigger Button */}
       <div
         onClick={() => setIsOpen(!isOpen)}
-        className={`flex items-center gap-2 bg-white border ${
+        className={`flex h-[42px] items-center gap-2 bg-white border ${
           isFiltered ? 'border-apple-teal text-apple-teal bg-apple-teal/5' : 'border-black/[0.08] text-apple-dark'
-        } ${compact ? 'px-2.5 py-1.5 rounded-xl text-xs' : 'px-3.5 py-2.5 rounded-2xl text-xs'} font-normal hover:border-apple-teal/50 transition-all cursor-pointer shadow-sm select-none`}
+        } ${compact ? 'px-3 rounded-xl text-xs' : 'px-4 rounded-xl text-xs'} font-normal hover:border-apple-teal/50 transition-all cursor-pointer shadow-sm select-none`}
       >
         <Calendar className={`w-3.5 h-3.5 ${isFiltered ? 'text-apple-teal' : 'text-black/40'}`} />
         <span className="truncate max-w-[170px]">{getDisplayLabel()}</span>

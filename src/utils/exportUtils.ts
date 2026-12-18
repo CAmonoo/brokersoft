@@ -44,7 +44,7 @@ export function printReport(title: string, headers: string[], rows: (string | nu
       <head>
         <title>${title}</title>
         <style>
-          body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 24px; color: #0f172a; }
+          body { font-family: Roboto, Arial, sans-serif; margin: 24px; color: #0f172a; }
           h1 { font-size: 22px; font-weight: 700; margin-bottom: 4px; color: #0f172a; }
           p.meta { font-size: 12px; color: #64748b; margin-bottom: 20px; }
           table { width: 100%; border-collapse: collapse; margin-top: 8px; }

@@ -183,9 +183,10 @@ export const INITIAL_ROLES: UserRole[] = [
 export const INITIAL_USERS: UserAccount[] = [];
 
 export const INITIAL_CURRENCIES: CurrencySetting[] = [
-  { id: 'curr-1', code: 'USD', name: 'US Dollar', symbol: '$', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
-  { id: 'curr-2', code: 'EUR', name: 'Euro', symbol: '€', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
-  { id: 'curr-3', code: 'GBP', name: 'British Pound', symbol: '£', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
+  { id: 'curr-ghs', code: 'GHS', name: 'Ghana Cedi', symbol: 'GH₵', status: 'Active', lastUpdated: '2026-12-18', exchangeRateToBase: 1, isBaseCurrency: true },
+  { id: 'curr-usd', code: 'USD', name: 'US Dollar', symbol: '$', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
+  { id: 'curr-eur', code: 'EUR', name: 'Euro', symbol: '€', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
+  { id: 'curr-gbp', code: 'GBP', name: 'British Pound', symbol: '£', status: 'Active', lastUpdated: '2026-08-01', exchangeRateToBase: 1 },
 ];
 
 // Temporarily disabled Marketing seed data.
