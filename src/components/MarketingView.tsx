@@ -159,7 +159,7 @@ export const MarketingView: React.FC<MarketingViewProps> = ({ clients, policies,
     setSelectedSegment(segment.id);
     setNewCampaignName(`Campaign for ${segment.name}`);
     setCampaignSubject(`Exclusive Protection Update: ${segment.name}`);
-    setCampaignBody(`Dear Client,\n\nWe have analyzed your portfolio details and noticed strategic opportunities to optimize your premium costs and coverage limits...\n\nBest regards,\nSmartBroker Advisory Team`);
+    setCampaignBody(`Dear Client,\n\nWe have analyzed your portfolio details and noticed strategic opportunities to optimize your premium costs and coverage limits...\n\nBest regards,\nInsurePhelo Advisory Team`);
     setIsCreateModalOpen(true);
   };
 

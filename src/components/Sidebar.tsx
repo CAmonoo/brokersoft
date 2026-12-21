@@ -284,7 +284,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="px-1.5 pt-1 flex items-center justify-between text-micro text-slate-400">
               <div className="flex items-center gap-1.5">
                 <Sparkles className="w-3 h-3 text-emerald-400 animate-pulse" />
-                <span>Broker OS Live</span>
+                <span>InsurePhelo Live</span>
               </div>
 
               <span className="font-mono text-slate-400">

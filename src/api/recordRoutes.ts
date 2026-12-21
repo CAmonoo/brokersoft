@@ -70,7 +70,7 @@ export function createRecordRouter({ prisma, verifyAccessToken, verifyIdToken }:
       // A truly empty tenant may perform initial setup. Once team records exist, every
       // authenticated identity must have an explicitly provisioned user record.
       if (!userRecord && userRecords.length > 0) {
-        return res.status(403).json({ code: 'ACCOUNT_NOT_PROVISIONED', error: 'This account has not been invited to SmartBroker.' });
+        return res.status(403).json({ code: 'ACCOUNT_NOT_PROVISIONED', error: 'This account has not been invited to InsurePhelo.' });
       }
       if (!userRecord) {
         (req as AppAccessRequest).appAccess = { email: identity.email || identity.uid, roleIds: [], permissions: new Set(), bootstrap: true, selfUser: null };
@@ -79,7 +79,7 @@ export function createRecordRouter({ prisma, verifyAccessToken, verifyIdToken }:
 
       const userData = userRecord.data as Record<string, unknown>;
       if (userData.status === 'Suspended') {
-        return res.status(403).json({ code: 'ACCOUNT_DISABLED', error: 'This SmartBroker account is suspended. Contact your administrator.' });
+        return res.status(403).json({ code: 'ACCOUNT_DISABLED', error: 'This InsurePhelo account is suspended. Contact your administrator.' });
       }
 
       // Keep built-in roles available when a tenant has only persisted custom roles.
@@ -122,8 +122,8 @@ export function createRecordRouter({ prisma, verifyAccessToken, verifyIdToken }:
       };
       return next();
     } catch (error) {
-      console.error('Failed to resolve SmartBroker account access:', error);
-      return res.status(503).json({ error: 'Unable to verify your SmartBroker access right now.' });
+      console.error('Failed to resolve InsurePhelo account access:', error);
+      return res.status(503).json({ error: 'Unable to verify your InsurePhelo access right now.' });
     }
   };
 
@@ -436,7 +436,7 @@ export function createRecordRouter({ prisma, verifyAccessToken, verifyIdToken }:
   router.patch('/api/profile', requireAuth, requireActiveAppAccount, async (req, res) => {
     const access = (req as AppAccessRequest).appAccess;
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-    if (!access?.userId) return res.status(403).json({ error: 'A provisioned SmartBroker account is required to edit this profile.' });
+    if (!access?.userId) return res.status(403).json({ error: 'A provisioned InsurePhelo account is required to edit this profile.' });
     if (!name || name.length > 80) return res.status(400).json({ error: 'Enter a name between 1 and 80 characters.' });
     try {
       const where = { collection_id: { collection: 'users', id: access.userId } };

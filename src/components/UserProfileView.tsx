@@ -89,7 +89,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ authUser, acco
       return;
     }
     if (!account) {
-      setNotice({ kind: 'error', message: 'Your SmartBroker account is not provisioned, so this profile cannot be edited.' });
+      setNotice({ kind: 'error', message: 'Your InsurePhelo account is not provisioned, so this profile cannot be edited.' });
       return;
     }
     setSaving(true);
@@ -136,7 +136,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ authUser, acco
       <div>
         <p className="text-sm font-medium text-apple-blue">Account</p>
         <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">My Profile</h1>
-        <p className="mt-1 text-sm text-slate-500">Review your SmartBroker account information and security.</p>
+        <p className="mt-1 text-sm text-slate-500">Review your InsurePhelo account information and security.</p>
       </div>
 
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm" aria-label="Profile summary">
@@ -187,7 +187,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ authUser, acco
           <button type="button" onClick={() => setSection('personal')} className="text-sm font-semibold text-teal-700 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">View personal information</button>
         </section>
         <section className={`${cardClass} space-y-5`}>
-          <div><h3 className="text-base font-semibold text-slate-900">Professional information</h3><p className="mt-1 text-sm text-slate-500">Your assigned SmartBroker access and team details.</p></div>
+          <div><h3 className="text-base font-semibold text-slate-900">Professional information</h3><p className="mt-1 text-sm text-slate-500">Your assigned InsurePhelo access and team details.</p></div>
           <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-1">{info('Role', account?.roleName || assignedRoles.map((role) => role.name).join(', '))}{info('Department', account?.department)}{info('Account status', account?.status)}</dl>
         </section>
         <section className={`${cardClass} flex items-center justify-between gap-4 lg:col-span-2`}>
@@ -199,14 +199,14 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ authUser, acco
       {section === 'personal' && <section className={`${cardClass} space-y-5`}>
         <div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-base font-semibold text-slate-900">Personal information</h3><p className="mt-1 text-sm text-slate-500">Email and sign-in identity are managed by your account provider.</p></div>{!editing && account && <button type="button" onClick={beginEdit} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700"><Pencil size={14} />Edit name</button>}</div>
         {editing ? <form onSubmit={saveName} className="max-w-xl space-y-4">
-          <div><label htmlFor="profile-name" className="mb-1.5 block text-sm font-medium text-slate-700">Full name <span className="text-rose-600" aria-hidden="true">*</span></label><input id="profile-name" required autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-apple-blue focus:outline-none focus:ring-2 focus:ring-apple-blue/20" aria-describedby="profile-name-help" /><p id="profile-name-help" className="mt-1 text-xs text-slate-500">This name appears in your SmartBroker profile and team directory.</p></div>
+          <div><label htmlFor="profile-name" className="mb-1.5 block text-sm font-medium text-slate-700">Full name <span className="text-rose-600" aria-hidden="true">*</span></label><input id="profile-name" required autoFocus maxLength={80} value={name} onChange={(event) => setName(event.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-apple-blue focus:outline-none focus:ring-2 focus:ring-apple-blue/20" aria-describedby="profile-name-help" /><p id="profile-name-help" className="mt-1 text-xs text-slate-500">This name appears in your InsurePhelo profile and team directory.</p></div>
           <dl className="grid gap-5 sm:grid-cols-2">{info('Email address', email, true)}{authUser.phoneNumber && info('Phone number', authUser.phoneNumber)}</dl>
           <div className="flex gap-2"><button disabled={saving} className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2 disabled:opacity-60">{saving ? 'Saving…' : 'Save changes'}</button><button type="button" disabled={saving} onClick={() => { setEditing(false); setName(displayName); setNotice(null); }} className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 disabled:opacity-60">Cancel</button></div>
         </form> : <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2">{info('Full name', displayName)}{info('Email address', email, true)}{authUser.phoneNumber && info('Phone number', authUser.phoneNumber)}{info('Profile photo', authUser.photoURL ? 'Connected to your sign-in profile' : 'No profile photo set')}</dl>}
       </section>}
 
       {section === 'professional' && <section className={`${cardClass} space-y-5`}>
-        <div><h3 className="text-base font-semibold text-slate-900">Professional information</h3><p className="mt-1 text-sm text-slate-500">Details currently stored for your SmartBroker account.</p></div>
+        <div><h3 className="text-base font-semibold text-slate-900">Professional information</h3><p className="mt-1 text-sm text-slate-500">Details currently stored for your InsurePhelo account.</p></div>
         <dl className="grid gap-x-8 gap-y-6 sm:grid-cols-2">{info('Department', account?.department)}{info('Role', assignedRoles.map((role) => role.name).join(', ') || account?.roleName)}{info('Account status', account?.status)}{info('Account created', dateLabel(authUser.metadata.creationTime))}{info('Last sign-in', dateLabel(authUser.metadata.lastSignInTime))}</dl>
         <p className="border-t border-slate-100 pt-4 text-xs text-slate-500">Role, department, and account status are managed by an administrator.</p>
       </section>}
@@ -214,7 +214,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ authUser, acco
       {section === 'documents' && canViewDocuments && <DocumentsView documents={documents} clients={clients} onAddDocument={onAddDocument} canManage={canManageDocuments} />}
 
       {section === 'security' && <section className={`${cardClass} max-w-3xl space-y-5`}>
-        <div><h3 className="text-base font-semibold text-slate-900">Security</h3><p className="mt-1 text-sm text-slate-500">Manage the password for your SmartBroker sign-in.</p></div>
+        <div><h3 className="text-base font-semibold text-slate-900">Security</h3><p className="mt-1 text-sm text-slate-500">Manage the password for your InsurePhelo sign-in.</p></div>
         <div className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3"><KeyRound size={18} className="mt-0.5 shrink-0 text-slate-500" /><div><p className="text-sm font-semibold text-slate-800">Password</p><p className="mt-1 text-sm text-slate-500">A secure password reset link will be sent to {email || 'your account email'}. Your password is never shown here.</p></div></div>
           <button type="button" onClick={() => void sendPasswordReset()} disabled={resettingPassword || !email} className="shrink-0 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 disabled:cursor-not-allowed disabled:opacity-50">{resettingPassword ? 'Sending…' : 'Send reset link'}</button>

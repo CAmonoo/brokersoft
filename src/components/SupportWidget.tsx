@@ -121,7 +121,7 @@ export const SupportWidget: React.FC<SupportWidgetProps> = ({ accentColor }) => 
           <div className="flex items-end gap-2">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600"><Headset aria-hidden="true" className="h-4 w-4" /></span>
             <div className="max-w-[85%] rounded-2xl rounded-bl-md bg-slate-100 px-4 py-3 text-sm text-slate-700">
-              <p className="font-semibold text-slate-900">SmartBroker Support</p>
+              <p className="font-semibold text-slate-900">InsurePhelo Support</p>
               <p className="mt-1">Hi! Chat support is coming soon. In the meantime, you can share feedback with our team.</p>
             </div>
           </div>

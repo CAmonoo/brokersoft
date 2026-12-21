@@ -53,7 +53,7 @@ export const LoginView: React.FC = () => {
             <ShieldCheck className="w-8 h-8 text-white" />
           </div>
         </div>
-        <h2 className="mt-6 text-3xl font-normal text-slate-900 tracking-tight">SmartBroker</h2>
+        <h2 className="mt-6 text-3xl font-normal text-slate-900 tracking-tight">InsurePhelo</h2>
         <p className="mt-2 text-sm text-slate-500">
           {isResetMode ? 'Reset your password' : 'Sign in to your account'}
         </p>

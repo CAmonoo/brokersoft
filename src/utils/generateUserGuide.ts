@@ -60,7 +60,7 @@ export const generateUserGuide = () => {
   doc.addPage();
   addHeader('Introduction', 30);
   let y = addBodyText(
-    'Welcome to the SmartBroker Insurance platform. This application is designed to streamline your insurance brokerage operations, providing a comprehensive suite of tools for client management, policy tracking, claims handling, and strategic marketing.',
+    'Welcome to the InsurePhelo Insurance platform. This application is designed to streamline your insurance brokerage operations, providing a comprehensive suite of tools for client management, policy tracking, claims handling, and strategic marketing.',
     50
   );
 
@@ -164,8 +164,8 @@ export const generateUserGuide = () => {
     doc.setPage(i);
     doc.setFontSize(8);
     doc.setTextColor(150, 150, 150);
-    doc.text(`SmartBroker Insurance Platform - User Guideline v1.0 | Page ${i} of ${pageCount}`, 105, 287, { align: 'center' });
+    doc.text(`InsurePhelo Insurance Platform - User Guideline v1.0 | Page ${i} of ${pageCount}`, 105, 287, { align: 'center' });
   }
 
-  doc.save('SmartBroker_User_Guideline.pdf');
+  doc.save('InsurePhelo_User_Guideline.pdf');
 };

@@ -184,7 +184,7 @@ export const NewClaimView: React.FC<NewClaimViewProps> = ({
       id: `act-${Date.now()}`,
       timestamp: new Date().toLocaleString(),
       title: 'First Notice of Loss Filed',
-      description: 'Claim registered into SmartBroker claims workflow.',
+      description: 'Claim registered into InsurePhelo claims workflow.',
       actor: 'Claims Desk',
     };
 

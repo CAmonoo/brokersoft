@@ -123,8 +123,8 @@ async function requestDatabase<T>(
       throw new AccountAccessError(
         errorCode,
         errorCode === 'ACCOUNT_DISABLED'
-          ? 'This SmartBroker account is suspended. Contact your administrator.'
-          : 'This account has not been invited to SmartBroker. Contact your administrator.',
+          ? 'This InsurePhelo account is suspended. Contact your administrator.'
+          : 'This account has not been invited to InsurePhelo. Contact your administrator.',
       );
     }
 

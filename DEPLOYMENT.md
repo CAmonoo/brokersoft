@@ -1,6 +1,6 @@
-# Deploy SmartBroker on Vercel
+# Deploy InsurePhelo on Vercel
 
-SmartBroker runs as one Vercel project. Vercel serves the Vite build in `public/` and routes application API requests through the Express server in `server.ts`. Browser API requests use the same origin. Supabase remains the authentication and PostgreSQL provider.
+InsurePhelo runs as one Vercel project. Vercel serves the Vite build in `public/` and routes application API requests through the Express server in `server.ts`. Browser API requests use the same origin. Supabase remains the authentication and PostgreSQL provider.
 
 ## Vercel project
 

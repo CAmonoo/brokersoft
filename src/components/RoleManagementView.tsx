@@ -22,7 +22,7 @@ const normalizeAuditEntry = (entry: Record<string, unknown>): AuditEvent => ({
 });
 
 const permissionGroups: { name: string; description: string; keys: PermissionKey[] }[] = [
-  { name: 'Administration', description: 'Read, edit, or remove SmartBroker system configuration and access settings.', keys: ['read_settings', 'update_settings', 'delete_settings'] },
+  { name: 'Administration', description: 'Read, edit, or remove InsurePhelo system configuration and access settings.', keys: ['read_settings', 'update_settings', 'delete_settings'] },
   { name: 'Dashboard', description: 'Manage dashboard access and business performance views.', keys: ['create_dashboard', 'read_dashboard', 'update_dashboard', 'delete_dashboard'] },
   { name: 'Marketing', description: 'Manage marketing activities and records.', keys: ['create_marketing', 'read_marketing', 'update_marketing', 'delete_marketing'] },
   { name: 'Accounts', description: 'Manage account records and related information.', keys: ['create_accounts', 'read_accounts', 'update_accounts', 'delete_accounts'] },
@@ -30,7 +30,7 @@ const permissionGroups: { name: string; description: string; keys: PermissionKey
   { name: 'Claims Page', description: 'Manage claims and claim records.', keys: ['create_claims', 'read_claims', 'update_claims', 'delete_claims'] },
   { name: 'Policies', description: 'Manage policy records.', keys: ['create_policies', 'read_policies', 'update_policies', 'delete_policies'] },
   { name: 'Reports', description: 'View and manage production, expiring, and relationship reports.', keys: ['read_reports', 'create_reports', 'update_reports', 'delete_reports'] },
-  { name: 'Settings Page', description: 'Create SmartBroker system configuration records.', keys: ['create_settings'] },
+  { name: 'Settings Page', description: 'Create InsurePhelo system configuration records.', keys: ['create_settings'] },
 ];
 const labels: Record<PermissionKey, string> = {
   create_dashboard: 'Create', read_dashboard: 'View', update_dashboard: 'Edit', delete_dashboard: 'Delete',
@@ -514,7 +514,7 @@ export const RoleManagementView: React.FC<Props> = ({ roles, setRoles, users, se
           <p className="p-8 text-center text-sm text-slate-500">No audit entries match your search.</p>
         )}
       </div>
-      <p className="text-xs text-slate-500">System activity is recorded for changes made through SmartBroker’s authenticated application APIs.</p>
+      <p className="text-xs text-slate-500">System activity is recorded for changes made through InsurePhelo’s authenticated application APIs.</p>
       {<AnimatePresence>{selectedAudit && (
         <motion.div initial={{ opacity: 0, y: 14, scale: 0.99 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 14, scale: 0.99 }} transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }} className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4">
           <section ref={auditDialogRef} role="dialog" aria-modal="true" aria-labelledby="log-details-title" className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl">

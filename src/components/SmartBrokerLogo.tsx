@@ -94,8 +94,8 @@ export const SmartBrokerLogo: React.FC<SmartBrokerLogoProps> = ({
       {SmartShieldIcon}
       <div className="flex items-center text-left leading-none font-sans">
         <div className={`flex items-center ${textClass} tracking-tight`}>
-          <span className={`${lightText ? 'text-white' : 'text-slate-900'} font-semibold tracking-wide`}>Smart</span>
-          <span className="text-emerald-600 font-semibold tracking-wide">Broker</span>
+          <span className={`${lightText ? 'text-white' : 'text-slate-900'} font-semibold tracking-wide`}>Insure</span>
+          <span className="text-emerald-600 font-semibold tracking-wide">Phelo</span>
         </div>
       </div>
     </div>

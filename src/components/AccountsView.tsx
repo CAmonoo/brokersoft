@@ -2267,7 +2267,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   <Receipt className="w-5 h-5" />
                 </div>
                 <h3 className="font-normal text-slate-900 text-sm tracking-tight">Premium Receipt</h3>
-                <p className="text-micro text-slate-400 font-normal">SmartBroker Accounting Ledger</p>
+                <p className="text-micro text-slate-400 font-normal">InsurePhelo Accounting Ledger</p>
               </div>
 
               {/* Receipt Parameters */}

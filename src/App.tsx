@@ -389,7 +389,7 @@ export default function App() {
     return <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
       <section className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 text-center shadow-xl shadow-slate-900/5 sm:p-9" role="alert">
         <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-700"><ShieldAlert className="h-7 w-7" /></div>
-        <h1 className="mt-5 text-xl font-semibold text-slate-900">SmartBroker access needs attention</h1>
+        <h1 className="mt-5 text-xl font-semibold text-slate-900">InsurePhelo access needs attention</h1>
         <p className="mt-2 text-sm leading-6 text-slate-600">{accountAccessError.message}</p>
         <div className="mt-6 flex flex-col justify-center gap-2 sm:flex-row">
           <button type="button" onClick={() => { setLoading(true); setAccountAccessError(null); }} className="rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:ring-offset-2">Retry access</button>
@@ -443,8 +443,8 @@ export default function App() {
       status: 'Scheduled',
       channel: 'Both',
       emailSubject: `Upcoming Renewal Notice for ${newPol.clientName} - ${newPol.policyNumber}`,
-      emailBody: `Dear Client,\n\nYour ${newPol.riskType} policy (${newPol.policyNumber}) is scheduled for renewal on ${newPol.expirationDate}.\n\nPlease contact your SmartBroker account manager to confirm binder renewal.`,
-      smsText: `SmartBroker: ${newPol.clientName} policy ${newPol.policyNumber} renewal schedule generated. Reply RENEW to confirm.`,
+      emailBody: `Dear Client,\n\nYour ${newPol.riskType} policy (${newPol.policyNumber}) is scheduled for renewal on ${newPol.expirationDate}.\n\nPlease contact your InsurePhelo account manager to confirm binder renewal.`,
+      smsText: `InsurePhelo: ${newPol.clientName} policy ${newPol.policyNumber} renewal schedule generated. Reply RENEW to confirm.`,
       premium: newPol.annualPremium,
     };
     await saveToDb('reminders', newRem.id, newRem);
