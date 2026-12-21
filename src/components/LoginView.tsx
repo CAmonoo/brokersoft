@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Mail, Lock, ArrowRight, ShieldCheck, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { Mail, Lock, ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { auth, signInWithEmailAndPassword, sendPasswordResetEmail, setPersistence, browserSessionPersistence } from '../supabase';
 import { apiUrl } from '../apiUrl';
+import { SmartBrokerLogo } from './SmartBrokerLogo';
 
 export const LoginView: React.FC = () => {
   const [email, setEmail] = useState('');
@@ -46,21 +47,18 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 sm:px-6 lg:px-8">
+    <div className="flex min-h-screen flex-col justify-center bg-[radial-gradient(ellipse_at_top,_#ecfdf5_0%,_#f8fafc_48%,_#f1f5f9_100%)] px-4 py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md text-center">
-        <div className="flex justify-center mb-6">
-          <div className="w-16 h-16 bg-apple-dark rounded-2xl flex items-center justify-center">
-            <ShieldCheck className="w-8 h-8 text-white" />
-          </div>
+        <div className="mb-6 flex justify-center">
+          <SmartBrokerLogo size="lg" />
         </div>
-        <h2 className="mt-6 text-3xl font-normal text-slate-900 tracking-tight">InsurePhelo</h2>
-        <p className="mt-2 text-sm text-slate-500">
-          {isResetMode ? 'Reset your password' : 'Sign in to your account'}
+        <p className="mt-2 text-sm text-slate-600">
+          {isResetMode ? 'Reset your password' : 'Sign in to your insurance workspace'}
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
-        <div className="bg-white py-8 px-4 shadow-xl shadow-slate-200/50 sm:rounded-3xl sm:px-10 border border-slate-100">
+        <div className="rounded-3xl border border-emerald-100 bg-white/95 px-4 py-8 shadow-[0_24px_64px_-32px_rgba(6,78,59,0.28)] backdrop-blur sm:px-10">
           <form className="space-y-6" onSubmit={handleSubmit}>
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-slate-700">
@@ -78,7 +76,7 @@ export const LoginView: React.FC = () => {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="appearance-none block w-full pl-10 px-3 py-3 border border-slate-200 rounded-xl shadow-sm placeholder-slate-400 focus:outline-none focus:ring-emerald-500 focus:border-emerald-500 sm:text-sm"
+                  className="appearance-none block w-full pl-10 px-3 py-3 border border-slate-200 rounded-xl shadow-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0e9f6e]/20 focus:border-[#0e9f6e] sm:text-sm"
                   placeholder="you@company.com"
                 />
               </div>
@@ -101,7 +99,7 @@ export const LoginView: React.FC = () => {
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="appearance-none block w-full pl-10 pr-10 px-3 py-3 border border-slate-200 rounded-xl shadow-sm placeholder-slate-400 focus:outline-none focus:ring-emerald-500 focus:border-emerald-500 sm:text-sm"
+                    className="appearance-none block w-full pl-10 pr-10 px-3 py-3 border border-slate-200 rounded-xl shadow-sm placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0e9f6e]/20 focus:border-[#0e9f6e] sm:text-sm"
                     placeholder="••••••••"
                   />
                   <button
@@ -128,7 +126,7 @@ export const LoginView: React.FC = () => {
                     setError('');
                     setMessage('');
                   }}
-                  className="font-medium text-teal-700 hover:text-teal-700"
+                  className="font-semibold text-[#087a56] hover:text-[#065f46]"
                 >
                   {isResetMode ? 'Back to sign in' : 'Forgot your password?'}
                 </button>
@@ -152,7 +150,7 @@ export const LoginView: React.FC = () => {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-medium text-white bg-apple-dark hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-apple-dark disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+                className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm shadow-emerald-900/15 text-sm font-semibold text-white bg-gradient-to-r from-[#0e9f6e] to-[#087a56] hover:from-[#0b8e63] hover:to-[#06664a] focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-[#0e9f6e] disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
                 {loading ? 'Processing...' : (isResetMode ? 'Send reset link' : 'Sign in')}
                 {!loading && <ArrowRight className="ml-2 w-4 h-4" />}
