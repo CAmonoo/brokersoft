@@ -49,6 +49,12 @@ export function onAuthStateChanged(_auth: typeof auth, callback: (user: AuthUser
       activeUser = adaptUser(data.session?.user ?? null);
       callback(activeUser);
     }
+  }).catch((error: unknown) => {
+    console.error('Could not restore the Supabase session:', error);
+    if (active) {
+      activeUser = null;
+      callback(null);
+    }
   });
   const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
     activeUser = adaptUser(session?.user ?? null);
