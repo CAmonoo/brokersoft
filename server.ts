@@ -174,7 +174,7 @@ async function startServer() {
       const response = await fetch(`${supabaseUrl}/auth/v1/invite`, {
         method: 'POST',
         headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, data: {}, redirect_to: process.env.APP_URL }),
+        body: JSON.stringify({ email, data: {}, redirect_to: process.env.APP_URL || process.env.RENDER_EXTERNAL_URL }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) return res.status(response.status).json({ error: result.msg || result.message || 'Could not invite this user.' });
@@ -385,14 +385,12 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else if (process.env.API_ONLY !== 'true') {
+  } else {
     const distPath = path.join(process.cwd(), 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
-  } else {
-    app.get('*', (_req, res) => res.status(404).json({ error: 'Not found.' }));
   }
 
   app.listen(PORT, '0.0.0.0', () => {

@@ -1,52 +1,33 @@
-# Deploy the Vite app on Vercel with a separate API
+# Deploy SmartBroker as one web service
 
-The browser app can be served as a static Vite build on Vercel. The Express API in `server.ts` must run as a Node.js service because it handles database requests, Supabase admin actions, Firebase credential migration, and Gemini requests.
+This app runs as a single Node.js web service. Express serves the production Vite build and all `/api/*` routes from the same origin. Supabase remains the authentication and PostgreSQL provider.
 
-## 1. Deploy the API
+## Render setup
 
-Create a Node.js web service from this repository. Use:
+Create a Render Web Service from the `CAmonoo/brokersoft` GitHub repository, using the repository root. Set:
 
-- Build command: `npm ci && npm run db:generate && npm run build:api`
+- Runtime: Node
+- Build command: `npm ci && npm run db:generate && npm run build`
 - Start command: `npm start`
-- Health check: `/api/prisma/health`
-- Set `API_ONLY=true` so the service runs only the API and does not look for a local Vite build.
+- Health check path: `/api/prisma/health`
 
-Set these server environment variables on the API service:
+Or use the included `render.yaml` as a Blueprint. Render provides `PORT`; Express reads it automatically.
 
-- `DATABASE_URL`
-- `DIRECT_URL`
-- `SUPABASE_URL`
-- `SUPABASE_ANON_KEY`
-- `SUPABASE_SERVICE_ROLE_KEY` (server secret; never prefix with `VITE_`)
-- `FIREBASE_WEB_API_KEY` (only while migrating existing Firebase passwords)
-- `GEMINI_API_KEY` (if document analysis and AI reminder features are used)
-- `APP_URL` (the Vercel production URL, used for invitation redirects)
-- `CORS_ORIGINS` (comma-separated exact Vercel production and preview origins allowed to call this API)
+Set the following variables for the single service:
 
-The host should provide `PORT`; the Express server reads it automatically. Copy the API's public origin, such as `https://your-api.example.com`, without a trailing slash.
+- `DATABASE_URL` — Supabase pooled Postgres connection URL.
+- `DIRECT_URL` — Supabase direct/session-pooler Postgres URL used by Prisma.
+- `SUPABASE_URL` — Supabase project URL.
+- `SUPABASE_ANON_KEY` — Supabase publishable/anon key used by the server to validate access tokens.
+- `SUPABASE_SERVICE_ROLE_KEY` — server-only admin key for team invitations.
+- `VITE_SUPABASE_URL` — same Supabase project URL; included in the Vite build.
+- `VITE_SUPABASE_ANON_KEY` — same publishable/anon key; included in the Vite build.
+- `FIREBASE_WEB_API_KEY` — only needed while existing Firebase password users migrate at first sign-in.
+- `GEMINI_API_KEY` — needed for document analysis and AI reminder features.
+- `APP_URL` — the public Render service URL, used for invitation redirects. The server also falls back to Render's `RENDER_EXTERNAL_URL`.
 
-## 2. Deploy the Vite frontend on Vercel
+Keep the service role key and database URLs on the web service only. Do not add them to frontend variables or Git.
 
-Import the repository and use the repository root as the project root. Choose the Vite preset, build command `npm run build:client`, and output directory `dist`. This builds only the browser assets; the Express bundle is built separately on the API host and is not included in the static Vercel output.
+## Verify
 
-Set these build environment variables in Vercel for Production and Preview:
-
-- `VITE_SUPABASE_URL`
-- `VITE_SUPABASE_ANON_KEY`
-- `VITE_API_URL` (the API origin copied above, with no `/api` suffix)
-
-Only publish the Supabase URL and publishable/anon key to the browser. Keep the service-role key and database URLs on the API service only.
-
-## 3. Allow the Vercel site in API CORS
-
-Set `CORS_ORIGINS` on the API service to the exact site origins, comma-separated and without trailing slashes, for example:
-
-```text
-https://your-project.vercel.app,https://your-custom-domain.example
-```
-
-For Preview deployments, include the exact preview origin(s) you use. Then redeploy the API and the Vercel frontend so the frontend build includes `VITE_API_URL`.
-
-## 4. Check the deployment
-
-Open the Vercel site, sign in, and verify that records load. Check `https://your-api.example.com/api/prisma/health` to confirm the API can reach Supabase Postgres. A browser CORS error usually means the Vercel origin is missing from `CORS_ORIGINS`; a database error usually means the API service's `DATABASE_URL` or `DIRECT_URL` is wrong.
+Once Render reports the service as live, open the service URL. Then open `/api/prisma/health`; it should return `database: "connected"`. Sign in and verify records load. If the API responds but the database health check fails, review the service's `DATABASE_URL` and `DIRECT_URL` values.
