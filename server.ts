@@ -385,8 +385,18 @@ async function configureServer() {
     app.use(vite.middlewares);
   } else {
     const publicPath = path.join(process.cwd(), 'public');
-    app.use(express.static(publicPath));
+    const preventHtmlCaching = (res: express.Response) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    };
+    app.use(express.static(publicPath, {
+      setHeaders: (res, filePath) => {
+        if (path.basename(filePath) === 'index.html') preventHtmlCaching(res);
+      },
+    }));
     app.get('*', (req, res) => {
+      preventHtmlCaching(res);
       res.sendFile(path.join(publicPath, 'index.html'));
     });
   }
