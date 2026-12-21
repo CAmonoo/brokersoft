@@ -1,6 +1,5 @@
 import express from 'express';
 import path from 'path';
-import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import dotenv from 'dotenv';
@@ -12,11 +11,10 @@ import { INITIAL_ROLES } from './src/mockData';
 
 dotenv.config();
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-async function startServer() {
-  const app = express();
-  const PORT = Number(process.env.PORT ?? 3002);
+const app = express();
+const PORT = Number(process.env.PORT ?? 3002);
+
+async function configureServer() {
   const supabaseUrl = process.env.SUPABASE_URL;
   const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
   const verifyAccessToken = async (token: string) => {
@@ -393,9 +391,15 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SmartBroker Express server running on http://0.0.0.0:${PORT}`);
-  });
+  // Vercel detects the default export and runs this Express app as a
+  // serverless function. Keep the listener for local development only.
+  if (process.env.NODE_ENV !== 'production') {
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`SmartBroker Express server running on http://0.0.0.0:${PORT}`);
+    });
+  }
 }
 
-startServer();
+void configureServer();
+
+export default app;
