@@ -1,4 +1,4 @@
-import { auth } from './supabase';
+import { auth, refreshAccessToken } from './supabase';
 import { apiUrl } from './apiUrl';
 
 export type DatabaseRecords = Record<string, unknown[]>;
@@ -65,9 +65,7 @@ async function requestDatabase<T>(
     throw new Error('Sign in before accessing application data.');
   }
 
-  const token = await user.getIdToken();
-
-  const response = await fetch(apiUrl(path), {
+  const requestWithToken = (token: string) => fetch(apiUrl(path), {
     ...init,
     headers: {
       ...init?.headers,
@@ -75,6 +73,15 @@ async function requestDatabase<T>(
       ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
     },
   });
+
+  let response = await requestWithToken(await user.getIdToken());
+  if (response.status === 401) {
+    try {
+      response = await requestWithToken(await refreshAccessToken());
+    } catch {
+      throw new Error('Your session has expired. Please sign in again.');
+    }
+  }
 
   const responseText = await response.text();
 

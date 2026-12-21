@@ -17,7 +17,6 @@ import {
   AlertTriangle,
   Calendar,
   FileText,
-  Sparkles,
   ChevronRight
 } from 'lucide-react';
 import {
@@ -226,9 +225,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     .slice(0, 5);
   const topGwpTotal = topClients.reduce((s, c) => s + c.premium, 0) || 1;
 
-  // Goal progress — an unset (zero) target counts as achieved, like the reference dashboard
-  const goalAchieved = totalRevenueGoal === 0 || realizedGrossCommission >= totalRevenueGoal;
-  const goalRatio = totalRevenueGoal > 0 ? Math.min(realizedGrossCommission / totalRevenueGoal, 1) : 1;
+  // A goal can only be achieved when a positive target has been configured.
+  const hasRevenueGoal = totalRevenueGoal > 0;
+  const goalAchieved = hasRevenueGoal && realizedGrossCommission >= totalRevenueGoal;
+  const goalRatio = hasRevenueGoal ? Math.min(realizedGrossCommission / totalRevenueGoal, 1) : 0;
   const goalPctDisplay = Math.round(goalRatio * 100);
 
   // Brokerage ratio donut geometry
@@ -398,23 +398,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               type="button"
               onClick={() => onNavigateTab?.('reports-production')}
               aria-label="Open production report"
-              className={`${CARD} ${FOCUS} flex min-h-[280px] w-full cursor-pointer flex-col justify-between p-5 text-left xl:order-1 xl:min-h-0`}
+              className={`${CARD} ${FOCUS} flex min-h-[280px] min-w-0 w-full cursor-pointer flex-col justify-between p-5 text-left xl:order-1 xl:min-h-0`}
             >
               <div>
-                <div className="mb-1 flex items-center justify-between gap-2">
-                  <h3 className={CARD_TITLE}>
+                <div className="mb-1 flex items-start justify-between gap-2">
+                  <h3 className={`${CARD_TITLE} min-w-0 flex-1 leading-5`}>
                     <Target className={CARD_TITLE_ICON} />
-                    Team Revenue Goal Progress
+                    <span className="min-w-0 break-words">Team Revenue Goal Progress</span>
                   </h3>
-                  {goalAchieved ? (
-                    <span className="rounded-full bg-[#e6f6ef] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.02em] text-[#087a56]">Done</span>
+                  {!hasRevenueGoal ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#f1f3f6] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.02em] text-[#67788f]">No target set</span>
+                  ) : goalAchieved ? (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#e6f6ef] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.02em] text-[#087a56]">Done</span>
                   ) : (
-                    <span className="rounded-full bg-[#fdf3e0] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.02em] text-[#b27405]">
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-[#fdf3e0] px-2.5 py-0.5 text-[10.5px] font-bold tracking-[0.02em] text-[#b27405]">
                       {((realizedGrossCommission / totalRevenueGoal) * 100).toFixed(1)}% Achieved
                     </span>
                   )}
                 </div>
-                <p className={CARD_SUB}>Team's combined Gross Commission vs aggregated settings target</p>
+                <p className={`${CARD_SUB} break-words leading-4`}>Combined gross commission against team targets</p>
               </div>
 
               {/* Radial goal summary with the existing live totals */}
@@ -443,9 +445,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                     <span className="text-[26px] font-extrabold tracking-[-0.03em] text-[#0b1526] tabular-nums">{goalPctDisplay}%</span>
-                    <span className="mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.06em] text-[#087a56]">
-                      <Check className="h-3 w-3" strokeWidth={2.6} />
-                      Achieved
+                    <span className={`mt-0.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-[0.06em] ${hasRevenueGoal ? 'text-[#087a56]' : 'text-[#67788f]'}`}>
+                      {hasRevenueGoal ? <Check className="h-3 w-3" strokeWidth={2.6} /> : <Target className="h-3 w-3" />}
+                      {hasRevenueGoal ? 'Achieved' : 'No goal'}
                     </span>
                   </div>
                 </div>
@@ -466,8 +468,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
 
               {/* Progress visualizer block */}
-              <div className="space-y-2">
-                <div className="relative h-2 w-full overflow-hidden rounded-full border border-[#eef1f5] bg-[#eef1f5]">
+              <div className="relative z-10 -translate-y-2 ml-auto block w-full min-w-0 max-w-[260px] shrink-0">
+                <div className="mb-1.5 flex items-center justify-between gap-2 text-[11.5px] text-[#67788f]">
+                  <span>Revenue goal progress</span>
+                  <b className="shrink-0 font-bold text-[#0b1526] tabular-nums">{hasRevenueGoal ? `${goalPctDisplay}%` : 'No target'}</b>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full border border-[#dfe5ec] bg-[#e8edf2]">
                   <div
                     className={`h-full rounded-full transition-all duration-700 ease-out ${
                       goalAchieved
@@ -476,16 +482,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     }`}
                     style={{ width: `${goalRatio * 100}%` }}
                   />
-                </div>
-                <div className="flex justify-between font-mono text-[11px] text-[#9aa7ba]">
-                  <span>Commenced</span>
-                  {totalRevenueGoal > 0 && realizedGrossCommission > totalRevenueGoal && (
-                    <span className="flex items-center gap-0.5 font-semibold text-[#087a56]">
-                      <Sparkles className="h-3 w-3" />
-                      Surpassed by GH¢{formatDashboardValue(realizedGrossCommission - totalRevenueGoal)}!
-                    </span>
-                  )}
-                  <span>Goal target</span>
                 </div>
               </div>
             </button>

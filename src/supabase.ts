@@ -64,6 +64,13 @@ export const sendPasswordResetEmail = (_auth: typeof auth, email: string) =>
   supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/reset-password` });
 
 export const signOut = (_auth: typeof auth) => supabase.auth.signOut();
+export async function refreshAccessToken(): Promise<string> {
+  const { data, error } = await supabase.auth.refreshSession();
+  if (error || !data.session?.access_token) {
+    throw error || new Error('Your session has expired. Please sign in again.');
+  }
+  return data.session.access_token;
+}
 export const setPersistence = async (_auth: typeof auth, _persistence: string) => undefined;
 export const browserSessionPersistence = 'session';
 
