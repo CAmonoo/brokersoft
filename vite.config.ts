@@ -6,6 +6,13 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
+    // Vercel serves public/ files from its CDN alongside the Express function.
+    // Keep the tracked import templates there while writing the Vite build in-place.
+    publicDir: false as const,
+    build: {
+      outDir: 'public',
+      emptyOutDir: false,
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

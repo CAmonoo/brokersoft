@@ -1,6 +1,8 @@
 node_modules/
 build/
 dist/
+public/assets/
+public/index.html
 server.js
 server.js.map
 coverage/
